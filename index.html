@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ESP32 智能灌溉远程控制台</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #10b981;
+      --primary-hover: #059669;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --info: #3b82f6;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px; }
+
+    #loginView {
+      width: 100%; max-width: 440px; margin-top: 12vh;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 28px 24px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+    }
+    .logo { font-size: 28px; margin-bottom: 6px; }
+    #loginView h1 { font-size: 22px; margin-bottom: 6px; }
+    #loginView p.sub { font-size: 13px; color: var(--muted); margin-bottom: 24px; line-height: 1.5; }
+    .input-row { display: flex; gap: 10px; align-items: center; }
+    .pwd-wrap { position: relative; flex: 1; }
+    .pwd-wrap input {
+      width: 100%; background: #0f172a; border: 1px solid var(--border);
+      color: var(--text); padding: 12px 42px 12px 14px;
+      border-radius: 10px; font-size: 15px; outline: none; transition: 0.2s;
+    }
+    .pwd-wrap input:focus { border-color: var(--primary); }
+    .eye-btn {
+      position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+      background: none; border: none; color: var(--muted);
+      cursor: pointer; padding: 4px; display: flex; align-items: center;
+    }
+    .eye-btn:hover { color: var(--text); }
+    .btn-enter {
+      background: var(--primary); color: #fff; border: none;
+      padding: 12px 20px; border-radius: 10px; font-size: 15px;
+      font-weight: 600; cursor: pointer; white-space: nowrap; transition: 0.2s;
+    }
+    .btn-enter:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-enter:disabled { opacity: 0.65; cursor: not-allowed; }
+    .remember-row {
+      margin-top: 14px; display: flex; align-items: center; gap: 8px;
+      font-size: 13px; color: var(--muted); cursor: pointer; user-select: none;
+    }
+    .remember-row input { accent-color: var(--primary); width: 16px; height: 16px; cursor: pointer; }
+    #loginErr { margin-top: 12px; font-size: 13px; color: var(--danger); min-height: 18px; line-height: 1.4; }
+
+    #appView { display: none; width: 100%; max-width: 900px; padding-bottom: 40px; }
+    .header {
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px 18px; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;
+    }
+    .header-left h2 { font-size: 18px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12px; padding: 4px 10px; border-radius: 999px;
+      background: #0f172a; border: 1px solid var(--border); color: var(--muted);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+    .dot.online { background: var(--primary); box-shadow: 0 0 8px var(--primary); }
+    .dot.offline { background: var(--danger); }
+    .btn-logout {
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
+      padding: 6px 12px; border-radius: 8px; font-size: 13px; cursor: pointer;
+    }
+    .btn-logout:hover { color: var(--text); border-color: var(--muted); }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 16px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 18px;
+    }
+    .card-title { font-size: 14px; color: var(--muted); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+    .big-val { font-size: 46px; font-weight: 700; color: var(--primary); line-height: 1.1; }
+    .big-unit { font-size: 20px; color: var(--muted); margin-left: 4px; }
+    .status-pill {
+      display: inline-block; margin-top: 10px; font-size: 13px;
+      padding: 4px 10px; border-radius: 6px; background: #0f172a; color: var(--info);
+    }
+
+    .btn-group { display: flex; flex-direction: column; gap: 10px; }
+    .ctrl-btn {
+      width: 100%; padding: 12px; border-radius: 10px; border: none;
+      font-size: 14px; font-weight: 600; cursor: pointer; color: #fff; transition: 0.15s;
+    }
+    .ctrl-btn:active { transform: scale(0.98); }
+    .btn-on { background: var(--info); }
+    .btn-off { background: var(--danger); }
+    .btn-auto { background: var(--primary); }
+
+    .stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+    .stat-box { background: #0f172a; border-radius: 10px; padding: 10px; text-align: center; }
+    .stat-box .num { font-size: 20px; font-weight: 700; color: var(--text); }
+    .stat-box .lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .ai-tip {
+      background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3);
+      border-radius: 10px; padding: 12px; font-size: 13px; line-height: 1.5; color: #d1fae5;
+    }
+
+    canvas { width: 100%; height: 180px; display: block; background: #0f172a; border-radius: 10px; }
+
+    .table-wrap { max-height: 240px; overflow-y: auto; border-radius: 8px; border: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { background: #0f172a; color: var(--muted); position: sticky; top: 0; }
+    .btn-clear { background: none; border: none; color: var(--danger); font-size: 12px; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <div id="loginView">
+    <div class="logo">🌱</div>
+    <h1>智能灌溉远程控制台</h1>
+    <p class="sub">请输入你的巴法云私钥并完成连接校验后进入控制台。</p>
+
+    <div class="input-row">
+      <div class="pwd-wrap">
+        <input id="keyInput" type="password" placeholder="输入 32 位巴法云私钥 UID..." autocomplete="off" />
+        <button type="button" class="eye-btn" id="toggleEye" title="显示/隐藏密钥">
+          <svg id="eyeIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+        </button>
+      </div>
+      <button class="btn-enter" id="enterBtn">进入</button>
+    </div>
+
+    <label class="remember-row">
+      <input type="checkbox" id="rememberChk" />
+      <span>记住密钥（保存在当前浏览器本地）</span>
+    </label>
+    <div id="loginErr"></div>
+  </div>
+
+  <div id="appView">
+    <div class="header">
+      <div class="header-left">
+        <h2>🌿 ESP32 浇水控制台 <span class="badge"><span id="connDot" class="dot"></span><span id="connText">连接中...</span></span></h2>
+      </div>
+      <button class="btn-logout" id="logoutBtn">切换密钥</button>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-title">当前土壤湿度（soil001） <span id="lastTime">--:--:--</span></div>
+        <div><span class="big-val" id="soilVal">--</span><span class="big-unit">%</span></div>
+        <div class="status-pill" id="pumpModeText">水泵模式：等待设备同步...</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">远程水泵控制（pump002）</div>
+        <div class="btn-group">
+          <button class="ctrl-btn btn-on" onclick="sendCmd('on')">💧 手动开启水泵</button>
+          <button class="ctrl-btn btn-off" onclick="sendCmd('off')">🛑 手动关闭水泵</button>
+          <button class="ctrl-btn btn-auto" onclick="sendCmd('auto')">🤖 恢复自动托管</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-title">🧠 近期数据智能分析</div>
+      <div class="stats-row">
+        <div class="stat-box"><div class="num" id="statAvg">--%</div><div class="lbl">平均湿度</div></div>
+        <div class="stat-box"><div class="num" id="statMinMax">-- / --</div><div class="lbl">最低 / 最高(%)</div></div>
+        <div class="stat-box"><div class="num" id="statWaterCount">0</div><div class="lbl">近期浇水次数</div></div>
+      </div>
+      <div class="ai-tip" id="aiAnalysisText">等待采集到足够的湿度数据后，将自动生成浇水建议与趋势分析...</div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-title">📈 土壤湿度变化趋势（最近 30 条）</div>
+      <canvas id="trendChart" width="820" height="180"></canvas>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>📋 近期湿度与浇水日志（本地持久化）</span>
+        <button class="btn-clear" onclick="clearHistory()">清空记录</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>时间</th><th>事件类型</th><th>数值 / 指令</th></tr>
+          </thead>
+          <tbody id="logBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const WSS_URL = 'wss://bemfa.com:9504/wss';
+  const LS_KEY = 'bemfa_saved_key';
+  const LS_LOGS = 'esp32_irrigation_logs_v1';
+  const TOPIC_SOIL = 'soil001';
+  const TOPIC_PUMP = 'pump002';
+
+  let client = null;
+  let logs = JSON.parse(localStorage.getItem(LS_LOGS) || '[]');
+
+  const loginView = document.getElementById('loginView');
+  const appView = document.getElementById('appView');
+  const keyInput = document.getElementById('keyInput');
+  const toggleEye = document.getElementById('toggleEye');
+  const eyeIcon = document.getElementById('eyeIcon');
+  const rememberChk = document.getElementById('rememberChk');
+  const enterBtn = document.getElementById('enterBtn');
+  const loginErr = document.getElementById('loginErr');
+
+  const savedKey = localStorage.getItem(LS_KEY);
+  if (savedKey) {
+    keyInput.value = savedKey;
+    rememberChk.checked = true;
+  }
+
+  toggleEye.addEventListener('click', () => {
+    const isPwd = keyInput.type === 'password';
+    keyInput.type = isPwd ? 'text' : 'password';
+    eyeIcon.innerHTML = isPwd
+      ? '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line>'
+      : '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>';
+  });
+
+  function verifyKeyAndConnect(uid) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const probe = mqtt.connect(WSS_URL, {
+        clientId: uid,
+        clean: true,
+        reconnectPeriod: 0,
+        connectTimeout: 6000
+      });
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        probe.end(true);
+        reject(new Error('连接超时，请核对私钥是否正确或网络是否支持 WSS'));
+      }, 6500);
+
+      function fail(msg) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        probe.end(true);
+        reject(new Error(msg));
+      }
+
+      probe.on('connect', () => {
+        probe.subscribe([TOPIC_SOIL, TOPIC_PUMP], (err) => {
+          if (settled) return;
+          if (err) {
+            fail('订阅主题失败，请核对私钥或设备主题');
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          resolve(probe);
+        });
+      });
+
+      probe.on('error', () => fail('密钥无效或连接被拒绝，请核对巴法云私钥'));
+      probe.on('close', () => {
+        if (!settled) fail('连接已关闭，请核对巴法云私钥');
+      });
+    });
+  }
+
+  enterBtn.addEventListener('click', async () => {
+    const key = keyInput.value.trim();
+    if (!/^[a-fA-F0-9]{32}$/.test(key)) {
+      loginErr.textContent = '请输入有效的 32 位巴法云私钥！';
+      return;
+    }
+
+    loginErr.textContent = '';
+    enterBtn.disabled = true;
+    enterBtn.textContent = '校验中...';
+
+    try {
+      const verifiedClient = await verifyKeyAndConnect(key);
+      if (rememberChk.checked) {
+        localStorage.setItem(LS_KEY, key);
+      } else {
+        localStorage.removeItem(LS_KEY);
+      }
+      startApp(verifiedClient);
+    } catch (err) {
+      loginErr.textContent = err.message || '校验失败，请重试';
+    } finally {
+      enterBtn.disabled = false;
+      enterBtn.textContent = '进入';
+    }
+  });
+
+  keyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') enterBtn.click(); });
+
+  document.getElementById('logoutBtn').addEventListener('click', () => {
+    if (client) { client.end(true); client = null; }
+    appView.style.display = 'none';
+    loginView.style.display = 'block';
+  });
+
+  function startApp(activeClient) {
+    loginView.style.display = 'none';
+    appView.style.display = 'block';
+    renderLogsAndAnalysis();
+    attachMQTT(activeClient);
+  }
+
+  function setConnStatus(status, text) {
+    const dot = document.getElementById('connDot');
+    dot.className = 'dot ' + status;
+    document.getElementById('connText').textContent = text;
+  }
+
+  function attachMQTT(activeClient) {
+    if (client && client !== activeClient) { client.end(true); }
+    client = activeClient;
+    setConnStatus('online', '已连接巴法云');
+
+    client.on('reconnect', () => setConnStatus('', '重连中...'));
+    client.on('error', (err) => {
+      setConnStatus('offline', '连接异常，请核对私钥或端口');
+      console.error(err);
+    });
+    client.on('offline', () => setConnStatus('offline', '已断开，重连中...'));
+
+    client.on('message', (topic, message) => {
+      const msg = message.toString().trim();
+      const now = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+
+      if (topic === TOPIC_SOIL) {
+        const num = parseFloat(msg);
+        if (!isNaN(num)) {
+          document.getElementById('soilVal').textContent = num;
+          document.getElementById('lastTime').textContent = '更新于 ' + now;
+          addLog('soil', `${num}%`, num);
+        }
+      } else if (topic === TOPIC_PUMP) {
+        const label = msg === 'on' ? '手动开启水泵' : msg === 'off' ? '手动关闭水泵' : msg === 'auto' ? '自动托管中' : msg;
+        document.getElementById('pumpModeText').textContent = '水泵模式：' + label;
+        if (msg === 'on') addLog('water', '开启水泵 (ON)');
+        else if (msg === 'off') addLog('cmd', '关闭水泵 (OFF)');
+        else if (msg === 'auto') addLog('cmd', '切换为自动托管');
+      }
+    });
+  }
+
+  function sendCmd(cmd) {
+    if (!client || !client.connected) {
+      alert('尚未连接到巴法云，请稍后再试');
+      return;
+    }
+    client.publish(TOPIC_PUMP, cmd);
+  }
+
+  function addLog(type, text, numVal = null) {
+    const item = {
+      time: new Date().toLocaleString('zh-CN', { hour12: false }),
+      type,
+      text,
+      val: numVal
+    };
+    logs.unshift(item);
+    if (logs.length > 100) logs.pop();
+    localStorage.setItem(LS_LOGS, JSON.stringify(logs));
+    renderLogsAndAnalysis();
+  }
+
+  function clearHistory() {
+    if (!confirm('确定要清空本地保存的近期浇水数据吗？')) return;
+    logs = [];
+    localStorage.removeItem(LS_LOGS);
+    renderLogsAndAnalysis();
+  }
+
+  function renderLogsAndAnalysis() {
+    const tbody = document.getElementById('logBody');
+    if (logs.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:#64748b;">暂无记录，收到设备数据后会自动保存</td></tr>';
+    } else {
+      tbody.innerHTML = logs.map(l => {
+        const tag = l.type === 'soil' ? '湿度上报' : l.type === 'water' ? '💧 浇水事件' : '模式切换';
+        return `<tr><td>${l.time}</td><td>${tag}</td><td>${l.text}</td></tr>`;
+      }).join('');
+    }
+
+    const soilRecords = logs.filter(l => l.type === 'soil' && typeof l.val === 'number').map(l => l.val);
+    const waterCount = logs.filter(l => l.type === 'water').length;
+    document.getElementById('statWaterCount').textContent = waterCount;
+
+    const tipEl = document.getElementById('aiAnalysisText');
+    if (soilRecords.length > 0) {
+      const avg = (soilRecords.reduce((a, b) => a + b, 0) / soilRecords.length).toFixed(1);
+      const min = Math.min(...soilRecords);
+      const max = Math.max(...soilRecords);
+      document.getElementById('statAvg').textContent = avg + '%';
+      document.getElementById('statMinMax').textContent = `${min}% / ${max}%`;
+
+      const latest = soilRecords[0];
+      let advice = '';
+      if (latest < 30) advice = `⚠️ 当前土壤偏干（${latest}%），建议立即开启水泵补水，或检查自动阈值是否设置过低。`;
+      else if (latest > 80) advice = `💧 当前土壤水分充足甚至偏湿（${latest}%），暂不需要浇水，注意花盆排水防烂根。`;
+      else advice = `✅ 当前土壤湿度处于舒适区间（${latest}%）。近期平均湿度为 ${avg}%，共记录 ${waterCount} 次浇水动作，系统运行平稳。`;
+
+      if (soilRecords.length >= 3) {
+        const diff = soilRecords[0] - soilRecords[2];
+        if (diff <= -5) advice += ' 检测到近期湿度下降较快，可能是光照增强或蒸发加快。';
+        else if (diff >= 5) advice += ' 检测到近期湿度明显上升，浇水效果已体现。';
+      }
+      tipEl.textContent = advice;
+    } else {
+      document.getElementById('statAvg').textContent = '--%';
+      document.getElementById('statMinMax').textContent = '-- / --';
+      tipEl.textContent = '等待采集到足够的湿度数据后，将自动生成浇水建议与趋势分析...';
+    }
+
+    drawChart(soilRecords.slice(0, 30).reverse());
+  }
+
+  function drawChart(data) {
+    const canvas = document.getElementById('trendChart');
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    if (data.length < 2) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('数据不足 2 条，持续上报后将自动绘制湿度曲线', w / 2, h / 2);
+      return;
+    }
+
+    const pad = 28;
+    const stepX = (w - pad * 2) / (data.length - 1);
+
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1;
+    [0, 50, 100].forEach(val => {
+      const y = h - pad - (val / 100) * (h - pad * 2);
+      ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(w - pad, y); ctx.stroke();
+      ctx.fillStyle = '#64748b'; ctx.font = '11px sans-serif'; ctx.textAlign = 'right';
+      ctx.fillText(val + '%', pad - 6, y + 4);
+    });
+
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    data.forEach((v, i) => {
+      const x = pad + i * stepX;
+      const clamped = Math.max(0, Math.min(100, v));
+      const y = h - pad - (clamped / 100) * (h - pad * 2);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    ctx.fillStyle = '#34d399';
+    data.forEach((v, i) => {
+      const x = pad + i * stepX;
+      const clamped = Math.max(0, Math.min(100, v));
+      const y = h - pad - (clamped / 100) * (h - pad * 2);
+      ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+</script>
+</body>
+</html>

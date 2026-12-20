@@ -1,573 +1,630 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ESP32 智能灌溉远程控制台</title>
-  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
-  <style>
-    :root {
-      --bg: #0f172a;
-      --card: #1e293b;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --primary: #10b981;
-      --primary-hover: #059669;
-      --danger: #ef4444;
-      --warn: #f59e0b;
-      --info: #3b82f6;
-      --border: #334155;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
-    body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px; }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ESP32 智能灌溉远程控制台</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#147a52">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--ink:#17352a;--muted:#6b7f76;--line:#dce8df;--card:rgba(255,255,252,.88);--green:#1f9d6c;--green-d:#147a52;--mint:#e7f5ec;--amber:#d97706;--red:#dc4a4a;--blue:#2f7fc4}
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+body{background:linear-gradient(160deg,#eef7ee 0%,#f7f3e7 55%,#e9f4f1 100%);color:var(--ink);min-height:100vh;padding:20px 16px;display:flex;flex-direction:column;align-items:center}
+#loginView{width:100%;max-width:440px;margin-top:12vh;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:32px 28px;box-shadow:0 24px 60px rgba(23,53,42,.14);backdrop-filter:blur(8px)}
+#loginView h1{font-size:23px;margin:8px 0;letter-spacing:.02em}
+.sub{font-size:13px;color:var(--muted);margin-bottom:20px;line-height:1.6}
+.input-row{display:flex;gap:10px;align-items:center}
+.pwd-wrap{position:relative;flex:1;min-width:0}
+.pwd-wrap input{width:100%;background:#fff;border:1.5px solid var(--line);color:var(--ink);padding:12px 38px 12px 12px;border-radius:14px;font-size:14px;outline:none;transition:border-color .15s,box-shadow .15s}
+.pwd-wrap input:focus{border-color:var(--green);box-shadow:0 0 0 4px rgba(31,157,108,.14)}
+.eye-btn{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px}
+.btn-enter{background:linear-gradient(135deg,#27b47c,#147a52);color:#fff;border:none;padding:12px 22px;border-radius:14px;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;box-shadow:0 8px 20px rgba(20,122,82,.28)}
+.btn-enter:hover{filter:brightness(1.06)}
+.remember-row{margin-top:12px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);cursor:pointer}
+#loginErr{margin-top:10px;font-size:13px;color:var(--red);min-height:18px}
+#appView{display:none;width:100%;max-width:980px;padding-bottom:32px}
+.header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;background:linear-gradient(120deg,#17452f,#1f7a55);color:#f2fbf5;border:none;border-radius:20px;padding:18px 20px;margin-bottom:16px;box-shadow:0 16px 40px rgba(23,69,47,.25)}
+.header h2{font-size:18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);color:#e6f5ec}
+.dot{width:8px;height:8px;border-radius:50%;background:#f5b04c}
+.dot.online{background:#4ade80;box-shadow:0 0 8px #4ade80}
+.dot.offline{background:#f87171}
+.btn-logout{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.35);color:#f2fbf5;padding:7px 13px;border-radius:10px;font-size:13px;cursor:pointer}
+.btn-logout:hover{background:rgba(255,255,255,.22)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;margin-bottom:16px;box-shadow:0 10px 30px rgba(23,53,42,.07)}
+.grid .card{margin-bottom:0}
+.card-title{font-size:14px;font-weight:600;color:#41604f;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.big-val{font-size:52px;font-weight:800;color:var(--green-d);line-height:1.1}
+.big-unit{font-size:20px;color:var(--muted);margin-left:4px}
+.status-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.status-pill{font-size:12px;padding:5px 11px;border-radius:999px;background:#eef6fb;color:var(--blue);border:1px solid #cfe4f3}
+.status-pill.ok{color:var(--green-d);background:var(--mint);border-color:#bfe6cf}
+.status-pill.err{color:#b91c1c;background:#fdecec;border-color:#f5c2c2}
+.sub-metrics{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);font-size:12px;color:var(--muted)}
+.btn-group{display:flex;flex-direction:column;gap:10px}
+.ctrl-btn{width:100%;padding:12px;border-radius:14px;border:none;font-size:14px;font-weight:700;cursor:pointer;color:#fff;transition:transform .1s,filter .15s}
+.ctrl-btn:hover{filter:brightness(1.06)}.ctrl-btn:active{transform:scale(.985)}
+.btn-on{background:linear-gradient(135deg,#3b93d8,#256fb3)}.btn-off{background:linear-gradient(135deg,#e05b5b,#c93a3a)}.btn-auto{background:linear-gradient(135deg,#27b47c,#147a52)}
+.cfg-box{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.cfg-row{display:flex;gap:8px;align-items:center;margin-top:8px}
+.cfg-input{width:88px;background:#fff;border:1.5px solid var(--line);color:var(--ink);padding:8px;border-radius:10px;font-size:14px;text-align:center;outline:none}
+.cfg-input:focus{border-color:var(--green)}
+.btn-save{flex:1;padding:9px 12px;border-radius:10px;border:none;background:linear-gradient(135deg,#27b47c,#147a52);color:#fff;font-size:14px;font-weight:700;cursor:pointer}
+.tag-ok{color:var(--green-d);font-size:12px}.tag-warn{color:var(--amber);font-size:12px}.tag-err{color:var(--red);font-size:12px}
+.stats-row{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:12px}
+@media(max-width:780px){.stats-row{grid-template-columns:repeat(2,1fr)}}
+.stat-box{background:#f4f9f4;border:1px solid var(--line);border-radius:14px;padding:12px 10px;text-align:center}
+.stat-box .num{font-size:18px;font-weight:800;color:#1c4633}
+.stat-box .lbl{font-size:11px;color:var(--muted);margin-top:3px}
+.ai-tip{background:var(--mint);border:1px solid #c9e8d5;border-radius:14px;padding:13px;font-size:13px;line-height:1.6;color:#24513c}
+.diag-list{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.diag-item{font-size:12px;padding:8px 10px;border-radius:10px;background:#fdf3e0;border:1px solid #f0dcb2;color:#8a5a12}
+.diag-item.err{background:#fdecec;border-color:#f5c2c2;color:#991b1b}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);font-weight:400}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.lg-dot{width:10px;height:3px;border-radius:2px;display:inline-block}
+canvas{width:100%;height:210px;display:block;background:#fbfdf9;border:1px solid var(--line);border-radius:14px}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.filter-btn{background:#fff;border:1.5px solid var(--line);color:var(--muted);padding:6px 12px;border-radius:999px;font-size:12px;cursor:pointer}
+.filter-btn.active{border-color:var(--green);color:var(--green-d);background:var(--mint);font-weight:700}
+.record-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.btn-export{background:#fff;border:1.5px solid var(--line);color:var(--ink);padding:6px 12px;border-radius:999px;font-size:12px;cursor:pointer}
+.btn-export:hover{border-color:var(--green);color:var(--green-d)}
+.btn-clear-page{background:#fff7e8;border:1.5px solid #f0dcb2;color:#9a6414;padding:6px 12px;border-radius:999px;font-size:12px;cursor:pointer}
+.btn-clear-page:hover{background:#fdf0d2}
+.btn-clear{background:#fdecec;border:1.5px solid #f5c2c2;color:#b91c1c;padding:6px 12px;border-radius:999px;font-size:12px;cursor:pointer}
+.btn-clear:hover{background:#fbdcdc}
+.table-wrap{max-height:280px;overflow-y:auto;border-radius:14px;border:1px solid var(--line);background:#fff}
+table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}
+th,td{padding:10px 12px;border-bottom:1px solid #edf3ee}
+tbody tr:hover{background:#f6faf6}
+th{background:#f0f7f1;color:#41604f;position:sticky;top:0;font-size:12px}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.pill-soil{background:#e3f0fa;color:#256fb3}
+.pill-water{background:#dcf2e4;color:#147a52}
+.pill-cfg{background:#fdf0d2;color:#9a6414}
+.pill-cmd{background:#e8ecea;color:#52665b}
+.pill-alert{background:#fbdcdc;color:#b91c1c}
 
-    #loginView {
-      width: 100%; max-width: 440px; margin-top: 12vh;
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 16px; padding: 28px 24px;
-      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
-    }
-    .logo { font-size: 28px; margin-bottom: 6px; }
-    #loginView h1 { font-size: 22px; margin-bottom: 6px; }
-    #loginView p.sub { font-size: 13px; color: var(--muted); margin-bottom: 24px; line-height: 1.5; }
-    .input-row { display: flex; gap: 10px; align-items: center; }
-    .pwd-wrap { position: relative; flex: 1; }
-    .pwd-wrap input {
-      width: 100%; background: #0f172a; border: 1px solid var(--border);
-      color: var(--text); padding: 12px 42px 12px 14px;
-      border-radius: 10px; font-size: 15px; outline: none; transition: 0.2s;
-    }
-    .pwd-wrap input:focus { border-color: var(--primary); }
-    .eye-btn {
-      position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-      background: none; border: none; color: var(--muted);
-      cursor: pointer; padding: 4px; display: flex; align-items: center;
-    }
-    .eye-btn:hover { color: var(--text); }
-    .btn-enter {
-      background: var(--primary); color: #fff; border: none;
-      padding: 12px 20px; border-radius: 10px; font-size: 15px;
-      font-weight: 600; cursor: pointer; white-space: nowrap; transition: 0.2s;
-    }
-    .btn-enter:hover:not(:disabled) { background: var(--primary-hover); }
-    .btn-enter:disabled { opacity: 0.65; cursor: not-allowed; }
-    .remember-row {
-      margin-top: 14px; display: flex; align-items: center; gap: 8px;
-      font-size: 13px; color: var(--muted); cursor: pointer; user-select: none;
-    }
-    .remember-row input { accent-color: var(--primary); width: 16px; height: 16px; cursor: pointer; }
-    #loginErr { margin-top: 12px; font-size: 13px; color: var(--danger); min-height: 18px; line-height: 1.4; }
+/* ===== macOS 玻璃风格（浅色 / 夜间） ===== */
+body{position:relative;background:linear-gradient(150deg,#dcefe2 0%,#f3ecd9 45%,#d9ecf2 100%)}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:
+ radial-gradient(560px 380px at 12% 8%,rgba(74,222,128,.45),transparent 65%),
+ radial-gradient(520px 420px at 88% 18%,rgba(56,189,248,.40),transparent 65%),
+ radial-gradient(620px 460px at 70% 95%,rgba(251,191,36,.32),transparent 65%),
+ radial-gradient(420px 340px at 18% 88%,rgba(52,211,153,.35),transparent 65%)}
+#loginView,.card{background:rgba(255,255,255,.52);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.65);box-shadow:0 18px 44px rgba(23,53,42,.14),inset 0 1px 0 rgba(255,255,255,.75)}
+.header{background:rgba(23,69,47,.55);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.35);box-shadow:0 18px 44px rgba(23,69,47,.28),inset 0 1px 0 rgba(255,255,255,.35)}
+.pwd-wrap input,.cfg-input,.filter-btn,.btn-export,.table-wrap{background:rgba(255,255,255,.55);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);border-color:rgba(255,255,255,.65)}
+.stat-box{background:rgba(255,255,255,.45);border-color:rgba(255,255,255,.6)}
+.ai-tip{background:rgba(220,242,228,.55)}
+canvas{background:rgba(255,255,255,.45)}
+th{background:rgba(240,247,241,.75);backdrop-filter:blur(10px)}
+tbody tr:hover{background:rgba(255,255,255,.5)}
+.header-actions{display:flex;gap:8px;align-items:center}
+.btn-theme{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.4);color:#f2fbf5;width:36px;height:36px;border-radius:50%;font-size:16px;cursor:pointer;line-height:1;backdrop-filter:blur(12px)}
+.btn-theme:hover{background:rgba(255,255,255,.28)}
+/* 夜间玻璃 */
+body.dark{background:linear-gradient(150deg,#0b1622 0%,#101c2a 50%,#0d1f1c 100%);color:#e8f2ec}
+body.dark::before{background:
+ radial-gradient(560px 380px at 12% 8%,rgba(16,122,82,.5),transparent 65%),
+ radial-gradient(520px 420px at 88% 18%,rgba(14,116,144,.45),transparent 65%),
+ radial-gradient(620px 460px at 70% 95%,rgba(120,80,20,.35),transparent 65%),
+ radial-gradient(420px 340px at 18% 88%,rgba(13,84,64,.5),transparent 65%)}
+body.dark #loginView,body.dark .card{background:rgba(28,42,52,.52);border-color:rgba(255,255,255,.16);box-shadow:0 18px 44px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14)}
+body.dark .header{background:rgba(16,48,34,.55);border-color:rgba(255,255,255,.18)}
+body.dark .card-title,body.dark th{color:#b9d6c4}
+body.dark .sub,body.dark .remember-row,body.dark .sub-metrics,body.dark .stat-box .lbl,body.dark .legend{color:#93a89c}
+body.dark .pwd-wrap input,body.dark .cfg-input{color:#e8f2ec}
+body.dark .pwd-wrap input,body.dark .cfg-input,body.dark .filter-btn,body.dark .btn-export,body.dark .table-wrap{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.16)}
+body.dark .filter-btn{color:#a9bfb2}
+body.dark .filter-btn.active{background:rgba(39,180,124,.22);color:#7fe3b2;border-color:rgba(127,227,178,.5)}
+body.dark .btn-export{color:#e8f2ec}
+body.dark .btn-clear-page{background:rgba(217,119,6,.16);border-color:rgba(240,220,178,.35);color:#f5c877}
+body.dark .btn-clear{background:rgba(220,74,74,.16);border-color:rgba(245,194,194,.35);color:#f3a3a3}
+body.dark .stat-box{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.13)}
+body.dark .stat-box .num{color:#dff3e6}
+body.dark .ai-tip{background:rgba(20,80,55,.4);border-color:rgba(127,227,178,.3);color:#cdeeda}
+body.dark .big-val{color:#4ade80}
+body.dark .status-pill{background:rgba(47,127,196,.18);border-color:rgba(147,197,253,.35);color:#a5cdf2}
+body.dark .status-pill.ok{background:rgba(39,180,124,.18);border-color:rgba(127,227,178,.4);color:#7fe3b2}
+body.dark .status-pill.err{background:rgba(220,74,74,.18);border-color:rgba(245,194,194,.4);color:#f3a3a3}
+body.dark canvas{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.14)}
+body.dark th{background:rgba(255,255,255,.08)}
+body.dark th,body.dark td{border-bottom-color:rgba(255,255,255,.09)}
+body.dark tbody tr:hover{background:rgba(255,255,255,.06)}
+body.dark .diag-item{background:rgba(217,119,6,.16);border-color:rgba(240,220,178,.35);color:#f5d9a0}
+body.dark .diag-item.err{background:rgba(220,74,74,.16);border-color:rgba(245,194,194,.35);color:#f5c2c2}
+body.dark .cfg-box,body.dark .sub-metrics{border-color:rgba(255,255,255,.14)}
 
-    #appView { display: none; width: 100%; max-width: 900px; padding-bottom: 40px; }
-    .header {
-      display: flex; justify-content: space-between; align-items: center;
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 14px; padding: 14px 18px; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;
-    }
-    .header-left h2 { font-size: 18px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .badge {
-      display: inline-flex; align-items: center; gap: 6px;
-      font-size: 12px; padding: 4px 10px; border-radius: 999px;
-      background: #0f172a; border: 1px solid var(--border); color: var(--muted);
-    }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
-    .dot.online { background: var(--primary); box-shadow: 0 0 8px var(--primary); }
-    .dot.offline { background: var(--danger); }
-    .btn-logout {
-      background: transparent; border: 1px solid var(--border); color: var(--muted);
-      padding: 6px 12px; border-radius: 8px; font-size: 13px; cursor: pointer;
-    }
-    .btn-logout:hover { color: var(--text); border-color: var(--muted); }
+/* ===== 底部玻璃滑块导航（mac / iOS 风格） ===== */
+#appView{padding-bottom:104px}
+.tab-panel{display:none}
+.tab-panel.active{display:block;animation:panelIn .38s cubic-bezier(.32,.72,.24,1)}
+@keyframes panelIn{from{opacity:0;transform:translateY(14px) scale(.992)}to{opacity:1;transform:translateY(0) scale(1)}}
+.tabbar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;display:flex;width:min(430px,calc(100vw - 32px));padding:5px;border-radius:999px;background:rgba(255,255,255,.42);backdrop-filter:blur(24px) saturate(190%);-webkit-backdrop-filter:blur(24px) saturate(190%);border:1px solid rgba(255,255,255,.65);box-shadow:0 18px 44px rgba(23,53,42,.22),inset 0 1px 0 rgba(255,255,255,.8)}
+.tab-slider{position:absolute;top:5px;left:5px;height:calc(100% - 10px);width:calc((100% - 10px)/3);border-radius:999px;background:rgba(255,255,255,.78);box-shadow:0 6px 18px rgba(23,53,42,.16),inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(23,53,42,.06);transition:transform .45s cubic-bezier(.32,.72,.24,1);will-change:transform}
+.tab-btn{position:relative;z-index:1;flex:1;display:flex;align-items:center;justify-content:center;gap:6px;border:none;background:none;padding:11px 4px;border-radius:999px;font-size:14px;font-weight:600;color:#5b7264;cursor:pointer;transition:color .3s ease;-webkit-tap-highlight-color:transparent}
+.tab-btn .tab-ico{font-size:15px;line-height:1}
+.tab-btn.active{color:#147a52}
+.tab-btn:active{transform:scale(.97)}
+body.dark .tabbar{background:rgba(24,38,48,.5);border-color:rgba(255,255,255,.18);box-shadow:0 18px 44px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.16)}
+body.dark .tab-slider{background:rgba(255,255,255,.16);box-shadow:0 6px 18px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.28)}
+body.dark .tab-btn{color:#93a89c}
+body.dark .tab-btn.active{color:#7fe3b2}
 
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 16px; }
-    .card {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 14px; padding: 18px;
-    }
-    .card-title { font-size: 14px; color: var(--muted); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .big-val { font-size: 46px; font-weight: 700; color: var(--primary); line-height: 1.1; }
-    .big-unit { font-size: 20px; color: var(--muted); margin-left: 4px; }
-    .status-pill {
-      display: inline-block; margin-top: 10px; font-size: 13px;
-      padding: 4px 10px; border-radius: 6px; background: #0f172a; color: var(--info);
-    }
+/* ===== 所有切换控件统一玻璃滑块 ===== */
+.theme-switch{position:relative;display:flex;align-items:center;width:72px;height:36px;padding:3px;border-radius:999px;border:1px solid rgba(255,255,255,.45);background:rgba(255,255,255,.16);backdrop-filter:blur(16px) saturate(180%);-webkit-backdrop-filter:blur(16px) saturate(180%);cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
+.theme-knob{position:absolute;top:3px;left:3px;width:32px;height:28px;border-radius:999px;background:rgba(255,255,255,.85);box-shadow:0 4px 12px rgba(0,0,0,.18),inset 0 1px 0 #fff;transition:transform .45s cubic-bezier(.32,.72,.24,1)}
+.theme-switch.dark .theme-knob{transform:translateX(34px);background:rgba(255,255,255,.28)}
+.theme-ico{position:relative;z-index:1;flex:1;text-align:center;font-size:14px;line-height:1}
+.filters{position:relative;padding:4px;border-radius:999px;background:rgba(255,255,255,.38);border:1px solid rgba(255,255,255,.6);backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%);box-shadow:inset 0 1px 0 rgba(255,255,255,.75)}
+.filter-slider{position:absolute;top:4px;left:0;height:calc(100% - 8px);border-radius:999px;background:rgba(255,255,255,.85);box-shadow:0 5px 14px rgba(23,53,42,.15),inset 0 1px 0 #fff;transition:transform .45s cubic-bezier(.32,.72,.24,1),width .45s cubic-bezier(.32,.72,.24,1);will-change:transform,width}
+.filter-btn{position:relative;z-index:1;background:none;border:none;padding:7px 14px}
+.filter-btn.active{background:none;border:none;color:#147a52}
+body.dark .filters{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
+body.dark .filter-slider{background:rgba(255,255,255,.18);box-shadow:0 5px 14px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.3)}
+body.dark .filter-btn.active{background:none;color:#7fe3b2}
 
-    .btn-group { display: flex; flex-direction: column; gap: 10px; }
-    .ctrl-btn {
-      width: 100%; padding: 12px; border-radius: 10px; border: none;
-      font-size: 14px; font-weight: 600; cursor: pointer; color: #fff; transition: 0.15s;
-    }
-    .ctrl-btn:active { transform: scale(0.98); }
-    .btn-on { background: var(--info); }
-    .btn-off { background: var(--danger); }
-    .btn-auto { background: var(--primary); }
+/* ===== 夜间效果加强：更深底色 + 彩色光晕 + 玻璃高光 ===== */
+body.dark{background:linear-gradient(155deg,#060d18 0%,#0a1626 45%,#071a16 100%)}
+body.dark::before{background:
+ radial-gradient(640px 440px at 10% 6%,rgba(16,185,129,.42),transparent 62%),
+ radial-gradient(600px 480px at 90% 14%,rgba(14,165,233,.40),transparent 62%),
+ radial-gradient(700px 520px at 72% 98%,rgba(217,119,6,.30),transparent 62%),
+ radial-gradient(500px 400px at 14% 90%,rgba(45,212,191,.32),transparent 62%)}
+body.dark #loginView,body.dark .card{background:rgba(20,34,46,.46);border-color:rgba(255,255,255,.20);box-shadow:0 22px 52px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.05)}
+body.dark .header{background:rgba(13,44,31,.5);border-color:rgba(255,255,255,.22);box-shadow:0 22px 52px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.25)}
+body.dark .tabbar{background:rgba(18,30,42,.52);border-color:rgba(255,255,255,.22)}
+body.dark .tab-slider{background:rgba(255,255,255,.20)}
+body.dark .big-val{color:#5eeaa0;text-shadow:0 0 26px rgba(74,222,128,.45)}
+body.dark .ctrl-btn{box-shadow:0 10px 26px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.35)}
+body.dark .stat-box{background:rgba(255,255,255,.06)}
+body.dark .table-wrap{background:rgba(255,255,255,.05)}
+body.dark canvas{background:rgba(255,255,255,.045)}
+body.dark .badge{background:rgba(255,255,255,.10)}
 
-    .cfg-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
-    .cfg-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-    .cfg-input {
-      width: 88px; background: #0f172a; border: 1px solid var(--border);
-      color: var(--text); padding: 8px 10px; border-radius: 8px; font-size: 14px;
-      text-align: center; outline: none;
-    }
-    .cfg-input:focus { border-color: var(--primary); }
-    .btn-save {
-      flex: 1; padding: 8px 12px; border-radius: 8px; border: none;
-      background: var(--primary); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
-    }
-    .btn-save:hover { background: var(--primary-hover); }
-    .cfg-tip { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.4; }
-    .tag-ok { color: #34d399; font-size: 12px; }
-    .tag-warn { color: #fbbf24; font-size: 12px; }
-    .tag-err { color: #f87171; font-size: 12px; }
-
-    .stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
-    .stat-box { background: #0f172a; border-radius: 10px; padding: 10px; text-align: center; }
-    .stat-box .num { font-size: 20px; font-weight: 700; color: var(--text); }
-    .stat-box .lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
-    .ai-tip {
-      background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3);
-      border-radius: 10px; padding: 12px; font-size: 13px; line-height: 1.5; color: #d1fae5;
-    }
-
-    canvas { width: 100%; height: 180px; display: block; background: #0f172a; border-radius: 10px; }
-
-    .table-wrap { max-height: 240px; overflow-y: auto; border-radius: 8px; border: 1px solid var(--border); }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
-    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
-    th { background: #0f172a; color: var(--muted); position: sticky; top: 0; }
-    .btn-clear { background: none; border: none; color: var(--danger); font-size: 12px; cursor: pointer; }
-  </style>
+/* ===== 夜间：暗黑风格 ===== */
+body.dark{background:linear-gradient(155deg,#050607 0%,#0a0c0e 50%,#060809 100%);color:#eceff1}
+body.dark::before{background:
+ radial-gradient(640px 440px at 10% 6%,rgba(255,255,255,.07),transparent 62%),
+ radial-gradient(600px 480px at 90% 14%,rgba(148,163,184,.09),transparent 62%),
+ radial-gradient(700px 520px at 72% 98%,rgba(255,255,255,.05),transparent 62%),
+ radial-gradient(500px 400px at 14% 90%,rgba(100,116,139,.08),transparent 62%)}
+body.dark #loginView,body.dark .card{background:rgba(22,24,27,.55);border-color:rgba(255,255,255,.13);box-shadow:0 22px 52px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.13)}
+body.dark .header{background:rgba(16,18,20,.58);border-color:rgba(255,255,255,.14);box-shadow:0 22px 52px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.15)}
+body.dark .card-title,body.dark th{color:#c3ccd2}
+body.dark .sub,body.dark .remember-row,body.dark .sub-metrics,body.dark .stat-box .lbl,body.dark .legend{color:#8b959d}
+body.dark .big-val{color:#f2f5f7;text-shadow:none}
+body.dark .stat-box .num{color:#eceff1}
+body.dark .ai-tip{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.13);color:#d6dde2}
+body.dark .status-pill{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.15);color:#c3ccd2}
+body.dark .status-pill.ok{background:rgba(39,180,124,.14);border-color:rgba(127,227,178,.32);color:#7fe3b2}
+body.dark .tabbar{background:rgba(20,22,25,.58);border-color:rgba(255,255,255,.16)}
+body.dark .tab-slider{background:rgba(255,255,255,.16)}
+body.dark .tab-btn{color:#8b959d}
+body.dark .tab-btn.active{color:#f2f5f7}
+body.dark .filters{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.14)}
+body.dark .filter-slider{background:rgba(255,255,255,.16)}
+body.dark .filter-btn{color:#8b959d}
+body.dark .filter-btn.active{color:#f2f5f7}
+body.dark .theme-switch{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.22)}
+body.dark .theme-knob{background:rgba(255,255,255,.22)}
+</style>
 </head>
 <body>
-
-  <div id="loginView">
-    <div class="logo">🌱</div>
-    <h1>智能灌溉远程控制台</h1>
-    <p class="sub">请输入你的巴法云私钥并完成连接校验后进入控制台。</p>
-
-    <div class="input-row">
-      <div class="pwd-wrap">
-        <input id="keyInput" type="password" placeholder="输入 32 位巴法云私钥 UID..." autocomplete="off" />
-        <button type="button" class="eye-btn" id="toggleEye" title="显示/隐藏密钥">
-          <svg id="eyeIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-            <circle cx="12" cy="12" r="3"></circle>
-          </svg>
-        </button>
-      </div>
-      <button class="btn-enter" id="enterBtn">进入</button>
+<div id="loginView">
+  <div style="font-size:28px">🌱</div>
+  <h1>智能灌溉远程控制台</h1>
+  <p class="sub">输入 32 位巴法云私钥后直接进入控制台，后台自动连接 WSS。</p>
+  <div class="input-row">
+    <div class="pwd-wrap">
+      <input id="keyInput" type="password" placeholder="输入 32 位巴法云私钥 UID..." autocomplete="off">
+      <button type="button" class="eye-btn" id="toggleEye" title="显示/隐藏">👁</button>
     </div>
-
-    <label class="remember-row">
-      <input type="checkbox" id="rememberChk" />
-      <span>记住密钥（保存在当前浏览器本地）</span>
-    </label>
-    <div id="loginErr"></div>
+    <button type="button" class="btn-enter" id="enterBtn">进入</button>
   </div>
+  <label class="remember-row"><input type="checkbox" id="rememberChk"><span>记住密钥（保存在本地浏览器）</span></label>
+  <div id="loginErr"></div>
+</div>
 
-  <div id="appView">
-    <div class="header">
-      <div class="header-left">
-        <h2>🌿 ESP32 浇水控制台 <span class="badge"><span id="connDot" class="dot"></span><span id="connText">连接中...</span></span></h2>
-      </div>
+<div id="appView">
+  <div class="header">
+    <h2>🌿 ESP32 浇水控制台
+      <span class="badge"><span id="connDot" class="dot"></span><span id="connText">连接中...</span></span>
+      <span class="badge"><span id="devDot" class="dot"></span><span id="devText">设备状态：检测中</span></span>
+    </h2>
+    <div class="header-actions">
+      <button type="button" class="btn-theme" id="notifyBtn" title="开启干烧通知" aria-label="开启干烧通知">🔔</button>
+      <button type="button" class="theme-switch" id="themeBtn" title="切换夜间模式" aria-label="切换夜间模式">
+        <span class="theme-knob"></span><span class="theme-ico">☀️</span><span class="theme-ico">🌙</span>
+      </button>
       <button class="btn-logout" id="logoutBtn">切换密钥</button>
     </div>
+  </div>
 
-    <div class="grid">
-      <div class="card">
-        <div class="card-title">当前土壤湿度（soil001） <span id="lastTime">--:--:--</span></div>
-        <div><span class="big-val" id="soilVal">--</span><span class="big-unit">%</span></div>
-        <div class="status-pill" id="pumpModeText">水泵状态：等待设备同步...</div>
+  <section class="tab-panel active" id="panel-control">
+  <div class="grid">
+    <div class="card">
+      <div class="card-title">当前土壤湿度（soil001）<span id="lastTime">--:--:--</span></div>
+      <div><span class="big-val" id="soilVal">--</span><span class="big-unit">%</span></div>
+      <div class="status-row">
+        <span class="status-pill" id="pumpModeText">水泵状态：等待同步</span>
+        <span class="status-pill" id="sampleQualityText">采样状态：等待数据</span>
       </div>
-
-      <div class="card">
-        <div class="card-title">远程水泵控制（pump002）</div>
-        <div class="btn-group">
-          <button class="ctrl-btn btn-on" onclick="sendCmd('on')">💧 手动开启水泵</button>
-          <button class="ctrl-btn btn-off" onclick="sendCmd('off')">🛑 手动关闭水泵</button>
-          <button class="ctrl-btn btn-auto" onclick="sendCmd('auto')">🤖 恢复自动托管</button>
-        </div>
-
-        <div class="cfg-box">
-          <div class="card-title" style="margin-bottom:4px;">
-            <span>浇水阈值（cfg001 → cfgstate）</span>
-            <span id="cfgSyncText" class="tag-warn">未同步</span>
-          </div>
-          <div class="cfg-row">
-            <input id="thresholdInput" class="cfg-input" type="number" min="1" max="99" value="35" />
-            <span style="font-size:13px;color:var(--muted);">%</span>
-            <button type="button" class="btn-save" onclick="saveThreshold()">保存阈值</button>
-          </div>
-          <div class="cfg-tip">自动模式下：低于该值间歇浇水（开 2s / 停 2s 同步），达到或高于停止。</div>
-        </div>
+      <div class="sub-metrics">
+        <span>接收计数：<strong id="rawCountText">0</strong></span>
+        <span>去噪入库：<strong id="keptCountText">0</strong></span>
+        <span>最近波动：<strong id="lastDeltaText">--</strong></span>
       </div>
-    </div>
-
-    <div class="card" style="margin-bottom:16px;">
-      <div class="card-title">🧠 近期数据智能分析</div>
-      <div class="stats-row">
-        <div class="stat-box"><div class="num" id="statAvg">--%</div><div class="lbl">平均湿度</div></div>
-        <div class="stat-box"><div class="num" id="statMinMax">-- / --</div><div class="lbl">最低 / 最高(%)</div></div>
-        <div class="stat-box"><div class="num" id="statWaterCount">0</div><div class="lbl">近期浇水次数</div></div>
-      </div>
-      <div class="ai-tip" id="aiAnalysisText">等待采集到足够的湿度数据后，将自动生成浇水建议与趋势分析...</div>
-    </div>
-
-    <div class="card" style="margin-bottom:16px;">
-      <div class="card-title">📈 土壤湿度变化趋势（最近 30 条）</div>
-      <canvas id="trendChart" width="820" height="180"></canvas>
     </div>
 
     <div class="card">
-      <div class="card-title">
-        <span>📋 近期湿度与浇水日志（本地持久化）</span>
-        <button class="btn-clear" onclick="clearHistory()">清空记录</button>
+      <div class="card-title">远程水泵控制（pump002）</div>
+      <div class="btn-group">
+        <button class="ctrl-btn btn-on" onclick="sendCmd('on')">💧 手动开启水泵</button>
+        <button class="ctrl-btn btn-off" onclick="sendCmd('off')">🛑 手动关闭水泵</button>
+        <button class="ctrl-btn btn-auto" onclick="sendCmd('auto')">🤖 恢复自动托管</button>
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>时间</th><th>事件类型</th><th>数值 / 指令</th></tr>
-          </thead>
-          <tbody id="logBody"></tbody>
-        </table>
+      <div class="cfg-box">
+        <div class="card-title" style="margin-bottom:4px">
+          <span>浇水阈值（cfg001 → cfgstate）</span>
+          <span id="cfgSyncText" class="tag-warn">未同步</span>
+        </div>
+        <div class="cfg-row">
+          <input id="thresholdInput" class="cfg-input" type="number" min="1" max="99" placeholder="--">
+          <span style="font-size:13px;color:#6b7f76">%</span>
+          <button type="button" class="btn-save" onclick="saveThreshold()">保存阈值</button>
+        </div>
       </div>
     </div>
   </div>
 
+  </section>
+  <section class="tab-panel" id="panel-analysis">
+  <div class="card">
+    <div class="card-title">🧠 科学分析与健康诊断</div>
+    <div class="stats-row">
+      <div class="stat-box"><div class="num" id="statAvg">--%</div><div class="lbl">去噪平均湿度</div></div>
+      <div class="stat-box"><div class="num" id="statMinMax">-- / --</div><div class="lbl">最低 / 最高(%)</div></div>
+      <div class="stat-box"><div class="num" id="statWaterCount">0</div><div class="lbl">有效浇水轮次</div></div>
+      <div class="stat-box"><div class="num" id="statEff">--</div><div class="lbl">补水效率(%/10s)</div></div>
+      <div class="stat-box"><div class="num" id="statDryRate">--</div><div class="lbl">失水速率(%/h)</div></div>
+    </div>
+    <div class="ai-tip" id="aiAnalysisText">等待采集到足够的湿度数据后，将自动生成浇水建议与诊断...</div>
+    <div class="diag-list" id="diagList"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span>📈 土壤湿度趋势（原始 + 3点平滑 + 阈值 + 浇水轮次）</span>
+      <div class="legend">
+        <span><i class="lg-dot" style="background:rgba(107,127,118,.45)"></i>原始</span>
+        <span><i class="lg-dot" style="background:#1f9d6c"></i>3点平滑</span>
+        <span><i class="lg-dot" style="background:#f59e0b"></i>阈值</span>
+        <span><i class="lg-dot" style="background:#38bdf8;height:8px;width:4px"></i>浇水</span>
+      </div>
+    </div>
+    <canvas id="trendChart" width="900" height="210"></canvas>
+  </div>
+
+  </section>
+  <section class="tab-panel" id="panel-records">
+  <div class="card">
+    <div class="toolbar">
+      <div class="filters" id="filterBar"><div class="filter-slider" id="filterSlider"></div>
+        <button class="filter-btn active" data-filter="all" onclick="setFilter('all')">全部</button>
+        <button class="filter-btn" data-filter="soil" onclick="setFilter('soil')">湿度采样</button>
+        <button class="filter-btn" data-filter="water" onclick="setFilter('water')">浇水轮次</button>
+        <button class="filter-btn" data-filter="cfg" onclick="setFilter('cfg')">控制与阈值</button>
+        <button class="filter-btn" data-filter="alert" onclick="setFilter('alert')">告警诊断</button>
+      </div>
+      <div class="record-actions">
+        <button class="btn-export" onclick="exportCSV()">导出 CSV</button>
+        <button class="btn-clear-page" onclick="deleteCurrentPage()">删除当页</button>
+        <button class="btn-clear" onclick="clearHistory()">全部删除</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:165px">时间</th><th style="width:96px">类别</th><th style="width:170px">摘要</th><th>详情 / 指标</th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </div>
+  </section>
+  <nav class="tabbar" id="tabbar">
+    <div class="tab-slider" id="tabSlider"></div>
+    <button type="button" class="tab-btn active" data-tab="control" onclick="switchTab('control')"><span class="tab-ico">🎛️</span>控制</button>
+    <button type="button" class="tab-btn" data-tab="analysis" onclick="switchTab('analysis')"><span class="tab-ico">📊</span>数据分析</button>
+    <button type="button" class="tab-btn" data-tab="records" onclick="switchTab('records')"><span class="tab-ico">🗂️</span>记录</button>
+  </nav>
+</div>
+
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js" async></script>
 <script>
-  const WSS_URL = 'wss://bemfa.com:9504/wss';
-  const LS_KEY = 'bemfa_saved_key';
-  const LS_LOGS = 'esp32_irrigation_logs_v1';
+const WSS_URL = 'wss://bemfa.com:9504/wss';
+const LS_KEY = 'bemfa_saved_key', LS_CFG = 'esp32_cfg_v1', LS_S = 'esp32_samples_v2', LS_W = 'esp32_sessions_v2', LS_E = 'esp32_events_v2';
+const LS_THEME='esp32_theme';
+function applyTheme(t,redraw){document.body.classList.toggle('dark',t==='dark');const b=document.getElementById('themeBtn');if(b)b.classList.toggle('dark',t==='dark');try{localStorage.setItem(LS_THEME,t);}catch(e){} if(redraw&&typeof drawChart==='function')drawChart();}
+applyTheme(localStorage.getItem(LS_THEME)||(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+document.getElementById('themeBtn').onclick=function(){applyTheme(document.body.classList.contains('dark')?'light':'dark',true);};
+const T_SOIL='soil001', T_PUMP='pump002', T_PSTATE='pumpstate', T_CFG='cfg001', T_CSTATE='cfgstate', T_DSTATE='devstate';
 
-  const TOPIC_SOIL = 'soil001';
-  const TOPIC_PUMP = 'pump002';
-  const TOPIC_PUMP_STATE = 'pumpstate';
-  const TOPIC_CFG = 'cfg001';
-  const TOPIC_CFG_STATE = 'cfgstate';
+let client=null, currentFilter='all', confirmedThreshold=null, pendingThreshold=null, pendingCfgTimer=null;
+let lastDeviceSeenMs=0, deviceExplicitOffline=false, devStatusTimer=null, connectTimeMs=0;
+let rawSampleCount=0, lastRawVal=null, stuckVal=null, stuckStreak=0, stuckAlerted=false, activeSession=null;
 
-  let client = null;
-  let logs = JSON.parse(localStorage.getItem(LS_LOGS) || '[]');
-  let confirmedThreshold = 35;
-  let pendingThreshold = null;
-  let pendingCfgTimer = null;
+function loadArr(k){try{const v=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(v)?v:[]}catch(e){return[]}}
+let samples=loadArr(LS_S), sessions=loadArr(LS_W), events=loadArr(LS_E);
+function saveStores(){try{localStorage.setItem(LS_S,JSON.stringify(samples.slice(-200)));localStorage.setItem(LS_W,JSON.stringify(sessions.slice(-100)));localStorage.setItem(LS_E,JSON.stringify(events.slice(0,200)))}catch(e){}}
 
-  const loginView = document.getElementById('loginView');
-  const appView = document.getElementById('appView');
-  const keyInput = document.getElementById('keyInput');
-  const toggleEye = document.getElementById('toggleEye');
-  const eyeIcon = document.getElementById('eyeIcon');
-  const rememberChk = document.getElementById('rememberChk');
-  const enterBtn = document.getElementById('enterBtn');
-  const loginErr = document.getElementById('loginErr');
+const loginView=document.getElementById('loginView'), appView=document.getElementById('appView');
+const keyInput=document.getElementById('keyInput'), rememberChk=document.getElementById('rememberChk'), loginErr=document.getElementById('loginErr');
 
-  const savedKey = localStorage.getItem(LS_KEY);
-  if (savedKey) {
-    keyInput.value = savedKey;
-    rememberChk.checked = true;
-  }
+const sk=localStorage.getItem(LS_KEY); if(sk){keyInput.value=sk;rememberChk.checked=true;}
+const cc=parseInt(localStorage.getItem(LS_CFG)||'',10);
+if(!isNaN(cc)&&cc>=1&&cc<=99){confirmedThreshold=cc;document.getElementById('thresholdInput').value=cc;const el=document.getElementById('cfgSyncText');el.textContent='缓存 '+cc+'%（待确认）';}
 
-  toggleEye.addEventListener('click', () => {
-    const isPwd = keyInput.type === 'password';
-    keyInput.type = isPwd ? 'text' : 'password';
-    eyeIcon.innerHTML = isPwd
-      ? '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line>'
-      : '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>';
-  });
+document.getElementById('toggleEye').onclick=function(){keyInput.type=keyInput.type==='password'?'text':'password';};
 
-  function verifyKeyAndConnect(uid) {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const probe = mqtt.connect(WSS_URL, {
-        clientId: uid,
-        clean: true,
-        reconnectPeriod: 0,
-        connectTimeout: 6000
-      });
+document.getElementById('enterBtn').onclick=function(){
+  const key=keyInput.value.trim();
+  if(!/^[a-fA-F0-9]{32}$/.test(key)){loginErr.textContent='请输入有效的 32 位巴法云私钥！';return;}
+  loginErr.textContent='';
+  if(rememberChk.checked)localStorage.setItem(LS_KEY,key);else localStorage.removeItem(LS_KEY);
+  loginView.style.display='none';appView.style.display='block';connectTimeMs=Date.now();renderAll();
+  if(devStatusTimer)clearInterval(devStatusTimer);
+  devStatusTimer=setInterval(refreshDeviceStatus,2000);refreshDeviceStatus();
+  if(typeof window.mqtt==='undefined'){
+    setConn('','等待 MQTT 脚本加载...');
+    let w=0;const t=setInterval(function(){w+=300;if(typeof window.mqtt!=='undefined'){clearInterval(t);startMqtt(key);}else if(w>=6000){clearInterval(t);setConn('offline','mqtt.min.js 加载失败（检查网络）');}},300);
+  }else{startMqtt(key);}
+};
+keyInput.addEventListener('keydown',function(e){if(e.key==='Enter')document.getElementById('enterBtn').click();});
+document.getElementById('logoutBtn').onclick=function(){
+  finalizeSession('切换密钥');
+  if(devStatusTimer){clearInterval(devStatusTimer);devStatusTimer=null;}
+  if(client){const o=client;client=null;o.removeAllListeners();o.end(true);}
+  appView.style.display='none';loginView.style.display='block';
+};
 
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        probe.end(true);
-        reject(new Error('连接超时，请核对私钥是否正确或网络是否支持 WSS'));
-      }, 6500);
+function setConn(s,t){document.getElementById('connDot').className='dot '+s;document.getElementById('connText').textContent=t;}
+function markSeen(){lastDeviceSeenMs=Date.now();deviceExplicitOffline=false;refreshDeviceStatus();}
+function refreshDeviceStatus(){
+  const d=document.getElementById('devDot'),t=document.getElementById('devText');
+  if(!client||!client.connected){d.className='dot offline';t.textContent='设备状态：未知（云端未连）';return;}
+  if(deviceExplicitOffline){d.className='dot offline';t.textContent='设备状态：离线';return;}
+  if(!lastDeviceSeenMs){d.className='dot';t.textContent='设备状态：等待心跳';return;}
+  const ms=Date.now()-lastDeviceSeenMs;
+  if(ms<=15000){d.className='dot online';t.textContent='设备在线';}
+  else if(ms<=30000){d.className='dot';t.textContent='同步延迟（'+Math.round(ms/1000)+'s）';}
+  else{d.className='dot offline';t.textContent='设备离线（心跳超时）';}
+}
 
-      function fail(msg) {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        probe.end(true);
-        reject(new Error(msg));
-      }
-
-      probe.on('connect', () => {
-        probe.subscribe([TOPIC_SOIL, TOPIC_PUMP, TOPIC_PUMP_STATE, TOPIC_CFG, TOPIC_CFG_STATE], (err) => {
-          if (settled) return;
-          if (err) {
-            fail('订阅主题失败，请核对私钥或设备主题');
-            return;
-          }
-          settled = true;
-          clearTimeout(timer);
-          resolve(probe);
-        });
-      });
-
-      probe.on('error', () => fail('密钥无效或连接被拒绝，请核对巴法云私钥'));
-      probe.on('close', () => {
-        if (!settled) fail('连接已关闭，请核对巴法云私钥');
-      });
+function startMqtt(key){
+  if(client){client.removeAllListeners();client.end(true);client=null;}
+  setConn('','连接巴法云...');
+  const c=window.mqtt.connect(WSS_URL,{clientId:key,clean:true,reconnectPeriod:3000,connectTimeout:8000});
+  client=c;
+  c.on('connect',function(){
+    if(client!==c)return;connectTimeMs=Date.now();setConn('online','已连接mqtt云平台');
+    c.subscribe([T_SOIL,T_PUMP,T_PSTATE,T_CFG,T_CSTATE,T_DSTATE],function(err){
+      if(err){setConn('offline','订阅主题失败');return;}
+      c.publish(T_CFG,'get');refreshDeviceStatus();
     });
-  }
-
-  enterBtn.addEventListener('click', async () => {
-    const key = keyInput.value.trim();
-    if (!/^[a-fA-F0-9]{32}$/.test(key)) {
-      loginErr.textContent = '请输入有效的 32 位巴法云私钥！';
+  });
+  c.on('reconnect',function(){if(client===c){setConn('','重连中...');refreshDeviceStatus();}});
+  c.on('error',function(){if(client===c){setConn('offline','连接异常');refreshDeviceStatus();}});
+  c.on('offline',function(){if(client===c){finalizeSession('MQTT 断开');setConn('offline','已断开，重连中...');refreshDeviceStatus();}});
+  c.on('close',function(){if(client&&client===c&&!c.connected){setConn('offline','连接断开');refreshDeviceStatus();}});
+  c.on('message',function(topic,payload){
+    if(client!==c)return;
+    const msg=payload.toString().trim(),isRet=(Date.now()-connectTimeMs<800);
+    if(topic===T_DSTATE){
+      const s=msg.toLowerCase();
+      if(s==='offline'){deviceExplicitOffline=true;refreshDeviceStatus();}
+      else if(s==='online'){markSeen();}
       return;
     }
-
-    loginErr.textContent = '';
-    enterBtn.disabled = true;
-    enterBtn.textContent = '校验中...';
-
-    try {
-      const verifiedClient = await verifyKeyAndConnect(key);
-      if (rememberChk.checked) {
-        localStorage.setItem(LS_KEY, key);
-      } else {
-        localStorage.removeItem(LS_KEY);
+    if(topic===T_SOIL){
+      markSeen();const n=parseFloat(msg);if(!isNaN(n)){onSoil(n,isRet);renderAll();}
+    }else if(topic===T_PUMP){
+      if(!isRet){pushEvt('cmd','下发 '+msg,'主题 '+T_PUMP+' ← '+msg);renderAll();}
+    }else if(topic===T_PSTATE){
+      markSeen();onPumpState(msg,isRet);renderAll();
+    }else if(topic===T_CSTATE){
+      markSeen();const v=parseInt(msg,10);
+      if(!isNaN(v)&&v>=1&&v<=99){
+        const prev=confirmedThreshold;confirmedThreshold=v;localStorage.setItem(LS_CFG,String(v));
+        document.getElementById('thresholdInput').value=v;
+        if(pendingCfgTimer){clearTimeout(pendingCfgTimer);pendingCfgTimer=null;}pendingThreshold=null;
+        const el=document.getElementById('cfgSyncText');el.textContent='已确认 '+v+'%';el.className='tag-ok';
+        if(prev!==v&&!isRet)pushEvt('cfg','阈值生效 '+v+'%','此前 '+(prev===null?'--':prev+'%')+' → '+v+'%');
+        renderAll();
       }
-      startApp(verifiedClient);
-    } catch (err) {
-      loginErr.textContent = err.message || '校验失败，请重试';
-    } finally {
-      enterBtn.disabled = false;
-      enterBtn.textContent = '进入';
     }
   });
+}
 
-  keyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') enterBtn.click(); });
+function nowStr(){return new Date().toLocaleString('zh-CN',{hour12:false});}
+function pushEvt(cat,sum,det){events.unshift({ts:Date.now(),time:nowStr(),category:cat,summary:sum,detail:det});if(events.length>200)events.pop();saveStores();}
 
-  document.getElementById('logoutBtn').addEventListener('click', () => {
-    if (client) { client.end(true); client = null; }
-    appView.style.display = 'none';
-    loginView.style.display = 'block';
-  });
-
-  function startApp(activeClient) {
-    loginView.style.display = 'none';
-    appView.style.display = 'block';
-    renderLogsAndAnalysis();
-    attachMQTT(activeClient);
+function onSoil(raw,isRet){
+  const v=Math.max(0,Math.min(100,Math.round(raw))),now=Date.now();
+  rawSampleCount++;document.getElementById('soilVal').textContent=v;
+  document.getElementById('lastTime').textContent=(isRet?'缓存于 ':'更新于 ')+new Date(now).toLocaleTimeString('zh-CN',{hour12:false});
+  if(lastRawVal!==null){const d=v-lastRawVal;document.getElementById('lastDeltaText').textContent=(d>=0?'+':'')+d+'%';}
+  lastRawVal=v;
+  if(activeSession){if(activeSession.startM===null)activeSession.startM=v;activeSession.endM=v;}
+  if(!isRet&&(v===0||v===100)){
+    if(stuckVal===v)stuckStreak++;else{stuckVal=v;stuckStreak=1;stuckAlerted=false;}
+    if(stuckStreak>=10&&!stuckAlerted){stuckAlerted=true;pushEvt('alert','传感器恒为 '+v+'%','连续 '+stuckStreak+' 次无波动，请检查探头或校准值');}
+  }else if(!isRet){stuckVal=null;stuckStreak=0;stuckAlerted=false;}
+  const last=samples[samples.length-1];
+  if(!last||Math.abs(v-last.val)>=2||(now-last.ts)>=60000){
+    samples.push({ts:now,time:nowStr(),val:v});if(samples.length>200)samples.shift();
+    pushEvt('soil','湿度 '+v+'%',last?'较上次 '+(v-last.val>=0?'+':'')+(v-last.val)+'%':'首次入库');saveStores();
   }
+}
 
-  function setConnStatus(status, text) {
-    const dot = document.getElementById('connDot');
-    dot.className = 'dot ' + status;
-    document.getElementById('connText').textContent = text;
+function onPumpState(msg,isRet){
+  const s=msg.toLowerCase(),now=Date.now();
+  const map={on:'手动开启中',off:'已关闭',auto:'自动待机',auto_on:'自动浇水中（2s）',sync_wait:'停泵同步中（2s）',auto_done:'已达标停止'};
+  document.getElementById('pumpModeText').textContent='水泵状态：'+(map[s]||msg);
+  if(isRet)return;
+  const lm=samples.length?samples[samples.length-1].val:lastRawVal;
+  if(s==='on'||s==='auto_on'){
+    if(!activeSession||(now-activeSession.lastTs)>15000){finalizeSession('新轮次衔接');activeSession={mode:s==='auto_on'?'自动':'手动',startTs:now,lastTs:now,cycles:1,startM:lm,endM:lm};}
+    else{activeSession.lastTs=now;activeSession.cycles++;}
+  }else if(s==='sync_wait'){if(activeSession)activeSession.lastTs=now;}
+  else{finalizeSession(map[s]||s);}
+}
+
+function finalizeSession(reason){
+  if(!activeSession)return;
+  const onSec=activeSession.cycles*2,hasM=activeSession.startM!==null&&activeSession.endM!==null;
+  const delta=hasM?activeSession.endM-activeSession.startM:null;
+  const eff=(hasM&&onSec>0)?Number(((delta/onSec)*10).toFixed(1)):null;
+  const r={ts:activeSession.startTs,endTs:activeSession.lastTs,mode:activeSession.mode,cycles:activeSession.cycles,onSec,startM:activeSession.startM,endM:activeSession.endM,delta,eff};
+  sessions.push(r);if(sessions.length>100)sessions.shift();
+  pushEvt('water',r.mode+'浇水（'+r.cycles+'拍/'+onSec+'s）',(hasM?r.startM+'%→'+r.endM+'% (Δ'+(delta>=0?'+':'')+delta+'%)':'无湿度变化')+' · '+reason);
+  if(r.cycles>=5&&delta!==null&&delta<=1)pushEvt('alert','疑似浇水无效','连续 '+r.cycles+' 拍湿度仅变化 '+delta+'%');
+  activeSession=null;saveStores();
+}
+
+function sendCmd(cmd){if(!client||!client.connected){alert('尚未连接巴法云');return;}client.publish(T_PUMP,cmd);}
+function saveThreshold(){
+  const v=parseInt(document.getElementById('thresholdInput').value,10);
+  if(isNaN(v)||v<1||v>99){alert('请输入 1~99');return;}
+  if(!client||!client.connected){alert('尚未连接巴法云');return;}
+  pendingThreshold=v;const el=document.getElementById('cfgSyncText');el.textContent='已下发 '+v+'%（待确认）';el.className='tag-warn';
+  client.publish(T_CFG,String(v));pushEvt('cfg','下发阈值 '+v+'%','等待设备回显');renderAll();
+  if(pendingCfgTimer)clearTimeout(pendingCfgTimer);
+  pendingCfgTimer=setTimeout(function(){if(pendingThreshold!==null){el.textContent='未收到回显';el.className='tag-err';pushEvt('alert','阈值同步超时','5s 内未收到 '+T_CSTATE);renderAll();}},5000);
+}
+function setFilter(f){currentFilter=f;document.querySelectorAll('.filter-btn').forEach(function(b){b.classList.toggle('active',b.dataset.filter===f);});positionFilterSlider();renderTable();}
+function clearHistory(){if(!confirm('确定删除全部本地记录？'))return;samples=[];sessions=[];events=[];activeSession=null;rawSampleCount=0;lastRawVal=null;stuckStreak=0;stuckAlerted=false;localStorage.removeItem(LS_S);localStorage.removeItem(LS_W);localStorage.removeItem(LS_E);renderAll();}
+function deleteCurrentPage(){
+  const names={soil:'湿度采样',water:'浇水轮次',cfg:'控制与阈值',alert:'告警诊断'};
+  if(currentFilter==='all'){clearHistory();return;}
+  const n=events.filter(function(e){return e.category===currentFilter;}).length;
+  if(!n){alert('当页暂无记录');return;}
+  if(!confirm('确定删除当页（'+(names[currentFilter]||currentFilter)+'）的 '+n+' 条记录？'))return;
+  events=events.filter(function(e){return e.category!==currentFilter;});
+  saveStores();renderAll();
+}
+function exportCSV(){
+  if(!events.length){alert('暂无记录');return;}
+  const csv='\uFEFF时间,类别,摘要,详情\n'+events.map(function(e){return[e.time,e.category,e.summary,e.detail].map(function(x){return'"'+String(x||'').replace(/"/g,'""')+'"';}).join(',');}).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));a.download='irrigation_'+Date.now()+'.csv';a.click();
+}
+function esc(s){return String(s||'').replace(/[&<>"']/g,function(m){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];});}
+
+function renderTable(){
+  const list=currentFilter==='all'?events:events.filter(function(e){return e.category===currentFilter;});
+  const pm={soil:'<span class="pill pill-soil">湿度采样</span>',water:'<span class="pill pill-water">浇水轮次</span>',cfg:'<span class="pill pill-cfg">阈值配置</span>',cmd:'<span class="pill pill-cmd">控制指令</span>',alert:'<span class="pill pill-alert">告警诊断</span>'};
+  document.getElementById('logBody').innerHTML=list.length?list.map(function(e){return'<tr><td style="color:#6b7f76;white-space:nowrap">'+esc(e.time)+'</td><td>'+(pm[e.category]||e.category)+'</td><td style="font-weight:600">'+esc(e.summary)+'</td><td style="color:#6b7f76">'+esc(e.detail)+'</td></tr>';}).join(''):'<tr><td colspan="4" style="text-align:center;color:#64748b">暂无记录</td></tr>';
+}
+
+function renderStats(){
+  document.getElementById('rawCountText').textContent=rawSampleCount;
+  document.getElementById('keptCountText').textContent=samples.length;
+  document.getElementById('statWaterCount').textContent=sessions.length+(activeSession?'+':'');
+  const q=document.getElementById('sampleQualityText');
+  if(stuckStreak>=10){q.textContent='传感器异常：恒为 '+stuckVal+'%';q.className='status-pill err';}
+  else if(samples.length){q.textContent='采样状态：正常去噪中';q.className='status-pill ok';}
+  else{q.textContent='采样状态：等待数据';q.className='status-pill';}
+  const le=sessions.slice().reverse().find(function(s){return typeof s.eff==='number';});
+  document.getElementById('statEff').textContent=le?(le.eff>=0?'+':'')+le.eff:'--';
+  const lastWE=sessions.length?sessions[sessions.length-1].endTs:0;
+  const rec=samples.filter(function(s){return s.ts>lastWE;}).slice(-12);
+  let dr=null;if(rec.length>=2){const dt=(rec[rec.length-1].ts-rec[0].ts)/3600000;if(dt>=5/60)dr=Number(((rec[0].val-rec[rec.length-1].val)/dt).toFixed(2));}
+  document.getElementById('statDryRate').textContent=dr!==null?dr.toFixed(1):'--';
+  const tip=document.getElementById('aiAnalysisText');
+  if(samples.length){
+    const vals=samples.map(function(s){return s.val;}),avg=(vals.reduce(function(a,b){return a+b;},0)/vals.length).toFixed(1),mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals),lt=vals[vals.length-1];
+    document.getElementById('statAvg').textContent=avg+'%';document.getElementById('statMinMax').textContent=mn+'% / '+mx+'%';
+    let msg=(confirmedThreshold!==null&&lt<confirmedThreshold)?'⚠️ 当前湿度 '+lt+'% 低于阈值 '+confirmedThreshold+'%，自动模式将间歇补水。':'✅ 当前湿度 '+lt+'%（去噪均值 '+avg+'%，累计 '+sessions.length+' 轮浇水）。';
+    if(dr!==null&&dr>0&&confirmedThreshold!==null&&lt>confirmedThreshold){const eta=(lt-confirmedThreshold)/dr;msg+=' 预计约 '+(eta<1?Math.max(1,Math.round(eta*60))+' 分钟':eta.toFixed(1)+' 小时')+' 后触达阈值。';}
+    tip.textContent=msg;
+  }else{document.getElementById('statAvg').textContent='--%';document.getElementById('statMinMax').textContent='-- / --';}
+  const diag=[];
+  if(stuckStreak>=10)diag.push('<div class="diag-item err">传感器疑似悬空/干烧：连续 '+stuckStreak+' 次恒为 '+stuckVal+'%。</div>');
+  if(pendingCfgTimer!==null)diag.push('<div class="diag-item">正在等待 ESP32 回显阈值 '+pendingThreshold+'%。</div>');
+  document.getElementById('diagList').innerHTML=diag.join('');
+}
+
+function drawChart(){
+  const cv=document.getElementById('trendChart'),ctx=cv.getContext('2d'),w=cv.width,h=cv.height;ctx.clearRect(0,0,w,h);
+  const vs=samples.slice(-40);
+  if(vs.length<2){ctx.fillStyle=document.body.classList.contains('dark')?'#93a89c':'#8aa294';ctx.font='14px sans-serif';ctx.textAlign='center';ctx.fillText('采样不足 2 条，上报后自动绘制趋势图',w/2,h/2);return;}
+  const pad=34,pw=w-pad*2,ph=h-pad*2,sx=pw/(vs.length-1),t0=vs[0].ts,t1=Math.max(t0+1,vs[vs.length-1].ts);
+  ctx.strokeStyle=document.body.classList.contains('dark')?'rgba(255,255,255,.14)':'#e2ece3';ctx.lineWidth=1;
+  [0,50,100].forEach(function(v){const y=h-pad-(v/100)*ph;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(w-pad,y);ctx.stroke();ctx.fillStyle=document.body.classList.contains('dark')?'#93a89c':'#8aa294';ctx.font='11px sans-serif';ctx.textAlign='right';ctx.fillText(v+'%',pad-6,y+4);});
+  sessions.forEach(function(s){if(s.ts<t0||s.ts>t1)return;const x=pad+((s.ts-t0)/(t1-t0))*pw;ctx.fillStyle='rgba(56,189,248,.25)';ctx.fillRect(x-3,pad,6,ph);});
+  if(confirmedThreshold!==null){const ty=h-pad-(confirmedThreshold/100)*ph;ctx.save();ctx.setLineDash([6,6]);ctx.strokeStyle='rgba(245,158,11,.85)';ctx.beginPath();ctx.moveTo(pad,ty);ctx.lineTo(w-pad,ty);ctx.stroke();ctx.restore();ctx.fillStyle='#d97706';ctx.font='11px sans-serif';ctx.textAlign='left';ctx.fillText('阈值 '+confirmedThreshold+'%',pad+6,Math.max(14,ty-5));}
+  ctx.strokeStyle='rgba(107,127,118,.45)';ctx.lineWidth=1.5;ctx.beginPath();
+  vs.forEach(function(s,i){const x=pad+i*sx,y=h-pad-(s.val/100)*ph;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});ctx.stroke();
+  ctx.strokeStyle='#1f9d6c';ctx.lineWidth=2.5;ctx.beginPath();
+  vs.forEach(function(s,i){let sum=0,cnt=0;for(let k=Math.max(0,i-1);k<=Math.min(vs.length-1,i+1);k++){sum+=vs[k].val;cnt++;}const x=pad+i*sx,y=h-pad-((sum/cnt)/100)*ph;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});ctx.stroke();
+}
+
+
+
+function positionFilterSlider(){
+  const bar=document.getElementById('filterBar'),slider=document.getElementById('filterSlider');
+  if(!bar||!slider)return;
+  const active=bar.querySelector('.filter-btn.active');if(!active||!active.offsetWidth)return;
+  slider.style.width=active.offsetWidth+'px';
+  slider.style.transform='translateX('+active.offsetLeft+'px)';
+}
+window.addEventListener('resize',positionFilterSlider);
+const TAB_ORDER=['control','analysis','records'];
+function switchTab(name){
+  const idx=TAB_ORDER.indexOf(name);if(idx<0)return;
+  document.querySelectorAll('.tab-panel').forEach(function(el){el.classList.toggle('active',el.id==='panel-'+name);});
+  document.querySelectorAll('.tab-btn').forEach(function(b){b.classList.toggle('active',b.dataset.tab===name);});
+  document.getElementById('tabSlider').style.transform='translateX('+(idx*100)+'%)';
+  if(name==='analysis')drawChart();
+  if(name==='records')requestAnimationFrame(positionFilterSlider);
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+/* ===== Web Push 干烧通知（网页关闭也能推送） =====
+   部署 Worker 后，把下面两项填上：
+   workerUrl: 你的 Worker 地址，如 https://irrigation-push.xxx.workers.dev
+   vapidPublicKey: 生成的 VAPID 公钥（私钥只放 Worker Secret，不要写进网页） */
+const PUSH_CONFIG={workerUrl:'',vapidPublicKey:''};
+function urlBase64ToUint8Array(base64String){
+  const padding='='.repeat((4-base64String.length%4)%4);
+  const base64=(base64String+padding).replace(/-/g,'+').replace(/_/g,'/');
+  const raw=window.atob(base64);const out=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
+  return out;
+}
+async function enablePushNotify(){
+  if(!PUSH_CONFIG.workerUrl||!PUSH_CONFIG.vapidPublicKey){alert('推送服务还没配置：请先部署 Worker，并把地址和 VAPID 公钥填进 index.html 的 PUSH_CONFIG。');return;}
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)){alert('当前浏览器不支持 Web Push。iPhone 请先把网页添加到主屏幕，再从桌面图标打开后开启通知。');return;}
+  const perm=await Notification.requestPermission();
+  if(perm!=='granted'){alert('通知权限未授予，无法推送。');return;}
+  const reg=await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub){
+    sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(PUSH_CONFIG.vapidPublicKey)});
   }
-
-  function attachMQTT(activeClient) {
-    if (client && client !== activeClient) { client.end(true); }
-    client = activeClient;
-    setConnStatus('online', '已连接巴法云');
-
-    client.on('reconnect', () => setConnStatus('', '重连中...'));
-    client.on('error', (err) => {
-      setConnStatus('offline', '连接异常，请核对私钥或端口');
-      console.error(err);
-    });
-    client.on('offline', () => setConnStatus('offline', '已断开，重连中...'));
-
-    client.on('message', (topic, message) => {
-      const msg = message.toString().trim();
-      const now = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-
-      if (topic === TOPIC_SOIL) {
-        const num = parseFloat(msg);
-        if (!isNaN(num)) {
-          document.getElementById('soilVal').textContent = num;
-          document.getElementById('lastTime').textContent = '更新于 ' + now;
-          addLog('soil', `${num}%`, num);
-        }
-      } else if (topic === TOPIC_PUMP) {
-        const label = msg === 'on' ? '指令：手动开泵' : msg === 'off' ? '指令：手动关泵' : msg === 'auto' ? '指令：自动托管' : msg;
-        document.getElementById('pumpModeText').textContent = '水泵模式：' + label;
-        if (msg === 'on') addLog('cmd', '下发开启水泵 (ON)');
-        else if (msg === 'off') addLog('cmd', '下发关闭水泵 (OFF)');
-        else if (msg === 'auto') addLog('cmd', '下发切换自动托管');
-      } else if (topic === TOPIC_PUMP_STATE) {
-        const s = msg.toLowerCase();
-        const labelMap = {
-          'on': '手动开启中',
-          'off': '已关闭',
-          'auto': '自动待机',
-          'auto_on': '自动浇水中 (2s)',
-          'sync_wait': '停泵同步湿度中 (2s)',
-          'auto_done': '已达标停止'
-        };
-        document.getElementById('pumpModeText').textContent = '水泵状态：' + (labelMap[s] || msg);
-        if (s === 'on' || s === 'auto_on') addLog('water', `水泵运行 (${s})`);
-      } else if (topic === TOPIC_CFG_STATE) {
-        const val = parseInt(msg, 10);
-        if (!isNaN(val) && val >= 1 && val <= 99) {
-          confirmedThreshold = val;
-          document.getElementById('thresholdInput').value = val;
-          if (pendingCfgTimer) { clearTimeout(pendingCfgTimer); pendingCfgTimer = null; }
-          pendingThreshold = null;
-          const el = document.getElementById('cfgSyncText');
-          el.textContent = `已确认 ${val}%`;
-          el.className = 'tag-ok';
-          addLog('cmd', `阈值已生效：${val}%`);
-        }
-      }
-    });
-  }
-
-  function sendCmd(cmd) {
-    if (!client || !client.connected) {
-      alert('尚未连接到巴法云，请稍后再试');
-      return;
-    }
-    client.publish(TOPIC_PUMP, cmd);
-  }
-
-  function saveThreshold() {
-    const val = parseInt(document.getElementById('thresholdInput').value, 10);
-    if (isNaN(val) || val < 1 || val > 99) {
-      alert('请输入 1~99 之间的浇水阈值');
-      return;
-    }
-    if (!client || !client.connected) {
-      alert('尚未连接到巴法云，请稍后再试');
-      return;
-    }
-    pendingThreshold = val;
-    const el = document.getElementById('cfgSyncText');
-    el.textContent = `已下发 ${val}%（待确认）`;
-    el.className = 'tag-warn';
-    client.publish(TOPIC_CFG, String(val));
-    addLog('cmd', `下发阈值 cfg001 → ${val}%`);
-
-    if (pendingCfgTimer) clearTimeout(pendingCfgTimer);
-    pendingCfgTimer = setTimeout(() => {
-      if (pendingThreshold !== null) {
-        el.textContent = '未收到设备回显';
-        el.className = 'tag-err';
-      }
-    }, 5000);
-  }
-
-  function addLog(type, text, numVal = null) {
-    const item = {
-      time: new Date().toLocaleString('zh-CN', { hour12: false }),
-      type,
-      text,
-      val: numVal
-    };
-    logs.unshift(item);
-    if (logs.length > 100) logs.pop();
-    localStorage.setItem(LS_LOGS, JSON.stringify(logs));
-    renderLogsAndAnalysis();
-  }
-
-  function clearHistory() {
-    if (!confirm('确定要清空本地保存的近期浇水数据吗？')) return;
-    logs = [];
-    localStorage.removeItem(LS_LOGS);
-    renderLogsAndAnalysis();
-  }
-
-  function renderLogsAndAnalysis() {
-    const tbody = document.getElementById('logBody');
-    if (logs.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:#64748b;">暂无记录，收到设备数据后会自动保存</td></tr>';
-    } else {
-      tbody.innerHTML = logs.map(l => {
-        const tag = l.type === 'soil' ? '湿度上报' : l.type === 'water' ? '💧 浇水事件' : '模式/阈值';
-        return `<tr><td>${l.time}</td><td>${tag}</td><td>${l.text}</td></tr>`;
-      }).join('');
-    }
-
-    const soilRecords = logs.filter(l => l.type === 'soil' && typeof l.val === 'number').map(l => l.val);
-    const waterCount = logs.filter(l => l.type === 'water').length;
-    document.getElementById('statWaterCount').textContent = waterCount;
-
-    const tipEl = document.getElementById('aiAnalysisText');
-    if (soilRecords.length > 0) {
-      const avg = (soilRecords.reduce((a, b) => a + b, 0) / soilRecords.length).toFixed(1);
-      const min = Math.min(...soilRecords);
-      const max = Math.max(...soilRecords);
-      document.getElementById('statAvg').textContent = avg + '%';
-      document.getElementById('statMinMax').textContent = `${min}% / ${max}%`;
-
-      const latest = soilRecords[0];
-      let advice = '';
-      if (latest < confirmedThreshold) advice = `⚠️ 当前土壤偏干（${latest}%，低于阈值 ${confirmedThreshold}%），自动模式会启动间歇浇水。`;
-      else if (latest > 80) advice = `💧 当前土壤水分充足甚至偏湿（${latest}%），暂不需要浇水，注意花盆排水防烂根。`;
-      else advice = `✅ 当前土壤湿度处于正常区间（${latest}%，阈值 ${confirmedThreshold}%）。近期平均湿度为 ${avg}%，共记录 ${waterCount} 次浇水动作。`;
-
-      if (soilRecords.length >= 3) {
-        const diff = soilRecords[0] - soilRecords[2];
-        if (diff <= -5) advice += ' 检测到近期湿度下降较快，可能是光照增强或蒸发加快。';
-        else if (diff >= 5) advice += ' 检测到近期湿度明显上升，浇水效果已体现。';
-      }
-      tipEl.textContent = advice;
-    } else {
-      document.getElementById('statAvg').textContent = '--%';
-      document.getElementById('statMinMax').textContent = '-- / --';
-      tipEl.textContent = '等待采集到足够的湿度数据后，将自动生成浇水建议与趋势分析...';
-    }
-
-    drawChart(soilRecords.slice(0, 30).reverse());
-  }
-
-  function drawChart(data) {
-    const canvas = document.getElementById('trendChart');
-    const ctx = canvas.getContext('2d');
-    const w = canvas.width, h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
-
-    if (data.length < 2) {
-      ctx.fillStyle = '#64748b';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('数据不足 2 条，持续上报后将自动绘制湿度曲线', w / 2, h / 2);
-      return;
-    }
-
-    const pad = 28;
-    const stepX = (w - pad * 2) / (data.length - 1);
-
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1;
-    [0, 50, 100].forEach(val => {
-      const y = h - pad - (val / 100) * (h - pad * 2);
-      ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(w - pad, y); ctx.stroke();
-      ctx.fillStyle = '#64748b'; ctx.font = '11px sans-serif'; ctx.textAlign = 'right';
-      ctx.fillText(val + '%', pad - 6, y + 4);
-    });
-
-    ctx.strokeStyle = '#10b981';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    data.forEach((v, i) => {
-      const x = pad + i * stepX;
-      const clamped = Math.max(0, Math.min(100, v));
-      const y = h - pad - (clamped / 100) * (h - pad * 2);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
-
-    ctx.fillStyle = '#34d399';
-    data.forEach((v, i) => {
-      const x = pad + i * stepX;
-      const clamped = Math.max(0, Math.min(100, v));
-      const y = h - pad - (clamped / 100) * (h - pad * 2);
-      ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
-    });
-  }
+  const res=await fetch(PUSH_CONFIG.workerUrl.replace(/\/$/,'')+'/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sub)});
+  if(!res.ok)throw new Error('订阅保存失败 HTTP '+res.status);
+  document.getElementById('notifyBtn').textContent='🔔✅';
+  alert('干烧通知已开启。网页关闭后，传感器疑似干烧时也会推送，点通知可打开控制台。');
+}
+document.getElementById('notifyBtn').onclick=function(){enablePushNotify().catch(function(e){alert('开启通知失败：'+e.message);});};
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
+function renderAll(){renderStats();drawChart();renderTable();}
 </script>
 </body>
 </html>

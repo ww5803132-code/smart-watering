@@ -213,6 +213,38 @@ body.dark .filter-btn{color:#8b959d}
 body.dark .filter-btn.active{color:#f2f5f7}
 body.dark .theme-switch{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.22)}
 body.dark .theme-knob{background:rgba(255,255,255,.22)}
+
+/* ===== 手机端优化 ===== */
+@media(max-width:640px){
+  body{padding:12px 10px}
+  #loginView{margin-top:8vh;padding:26px 20px;border-radius:22px}
+  .input-row{flex-direction:column;align-items:stretch}
+  .btn-enter{width:100%;padding:14px}
+  .pwd-wrap input{padding:14px 38px 14px 12px;font-size:16px}
+  .header{padding:14px 16px;border-radius:18px}
+  .header h2{font-size:16px;width:100%}
+  .header-actions{margin-left:auto}
+  .grid{grid-template-columns:1fr;gap:12px}
+  .card{padding:16px;border-radius:18px}
+  .big-val{font-size:44px}
+  .ctrl-btn{padding:15px;font-size:15px;border-radius:14px}
+  .cfg-input{width:76px;padding:11px 8px;font-size:16px}
+  .btn-save{padding:12px}
+  .stats-row{grid-template-columns:repeat(2,1fr)}
+  .stat-box .num{font-size:16px}
+  canvas{height:180px}
+  .toolbar{flex-direction:column;align-items:stretch}
+  .filters{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .filters::-webkit-scrollbar{display:none}
+  .filter-btn{white-space:nowrap;padding:8px 14px}
+  .record-actions{justify-content:flex-start}
+  .record-actions button{padding:9px 14px}
+  .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table{min-width:560px}
+  .tabbar{width:calc(100vw - 24px);bottom:calc(10px + env(safe-area-inset-bottom))}
+  .tab-btn{padding:13px 4px;font-size:14px}
+  #appView{padding-bottom:96px}
+}
 </style>
 </head>
 <body>
@@ -598,7 +630,7 @@ function switchTab(name){
    部署 Worker 后，把下面两项填上：
    workerUrl: 你的 Worker 地址，如 https://irrigation-push.xxx.workers.dev
    vapidPublicKey: 生成的 VAPID 公钥（私钥只放 Worker Secret，不要写进网页） */
-const PUSH_CONFIG={workerUrl:'',vapidPublicKey:''};
+const PUSH_CONFIG={workerUrl:'https://irrigation-push.ww5803132.workers.dev',vapidPublicKey:'BKhW-p6Viid8jxX1c2xwN84zNtv3v9AMteHSjWuDOwxRhbI1tsZyffOpSA16NXFhGHYQOqrbR90DAe8z_BTYywA'};
 function urlBase64ToUint8Array(base64String){
   const padding='='.repeat((4-base64String.length%4)%4);
   const base64=(base64String+padding).replace(/-/g,'+').replace(/_/g,'/');

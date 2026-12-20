@@ -335,19 +335,12 @@ body.dark .theme-knob{background:rgba(255,255,255,.22)}
     <div class="card-title">
       <span>📈 土壤湿度趋势（原始 + 3点平滑 + 阈值 + 浇水轮次）</span>
       <div class="legend">
-        <span><i class="lg-dot" style="background:rgba(107,127,118,.45)"></i>每分钟均值</span>
+        <span><i class="lg-dot" style="background:rgba(107,127,118,.45)"></i>原始</span>
         <span><i class="lg-dot" style="background:#1f9d6c"></i>3点平滑</span>
         <span><i class="lg-dot" style="background:#f59e0b"></i>阈值</span>
         <span><i class="lg-dot" style="background:#38bdf8;height:8px;width:4px"></i>浇水</span>
       </div>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 12px">
-      <button type="button" class="btn-theme" id="trendPrev" aria-label="上一记录日" title="上一记录日">‹</button>
-      <label for="trendDate">记录日期</label>
-      <select id="trendDate" style="padding:7px;border-radius:8px;max-width:100%"></select>
-      <button type="button" class="btn-theme" id="trendNext" aria-label="下一记录日" title="下一记录日">›</button>
-    </div>
-    <div id="trendInfo" class="sub" style="margin:0 0 8px">正在读取本机记录…</div>
     <canvas id="trendChart" width="900" height="210"></canvas>
   </div>
 
@@ -495,7 +488,6 @@ function pushEvt(cat,sum,det){events.unshift({ts:Date.now(),time:nowStr(),catego
 
 function onSoil(raw,isRet){
   const v=Math.max(0,Math.min(100,Math.round(raw))),now=Date.now();
-  if(!isRet)saveTrendSample(now,v);
   rawSampleCount++;document.getElementById('soilVal').textContent=v;
   document.getElementById('lastTime').textContent=(isRet?'缓存于 ':'更新于 ')+new Date(now).toLocaleTimeString('zh-CN',{hour12:false});
   if(lastRawVal!==null){const d=v-lastRawVal;document.getElementById('lastDeltaText').textContent=(d>=0?'+':'')+d+'%';}
@@ -548,7 +540,7 @@ function saveThreshold(){
   pendingCfgTimer=setTimeout(function(){if(pendingThreshold!==null){el.textContent='未收到回显';el.className='tag-err';pushEvt('alert','阈值同步超时','5s 内未收到 '+T_CSTATE);renderAll();}},5000);
 }
 function setFilter(f){currentFilter=f;document.querySelectorAll('.filter-btn').forEach(function(b){b.classList.toggle('active',b.dataset.filter===f);});positionFilterSlider();renderTable();}
-function clearHistory(){if(!confirm('确定删除全部本地记录？'))return;samples=[];sessions=[];events=[];activeSession=null;rawSampleCount=0;lastRawVal=null;stuckStreak=0;stuckAlerted=false;localStorage.removeItem(LS_S);localStorage.removeItem(LS_W);localStorage.removeItem(LS_E);clearTrendHistory();renderAll();}
+function clearHistory(){if(!confirm('确定删除全部本地记录？'))return;samples=[];sessions=[];events=[];activeSession=null;rawSampleCount=0;lastRawVal=null;stuckStreak=0;stuckAlerted=false;localStorage.removeItem(LS_S);localStorage.removeItem(LS_W);localStorage.removeItem(LS_E);renderAll();}
 function deleteCurrentPage(){
   const names={soil:'湿度采样',water:'浇水轮次',cfg:'控制与阈值',alert:'告警诊断'};
   if(currentFilter==='all'){clearHistory();return;}
@@ -599,87 +591,19 @@ function renderStats(){
   document.getElementById('diagList').innerHTML=diag.join('');
 }
 
-
-/* Daily moisture history is stored in this browser's IndexedDB. */
-function localDay(ts){
-  const d=new Date(ts);
-  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-}
-let trendDay=localDay(Date.now()), trendRecord=null, trendDays=[], trendDb=null, trendError=false, trendReadSeq=0, trendPending=[];
-function addMinute(record,ts,val){
-  const d=new Date(ts), minute=d.getHours()*60+d.getMinutes();
-  const b=record.minutes[minute]||(record.minutes[minute]={sum:0,count:0});
-  b.sum+=val;b.count++;
-}
-function trendStatus(message){document.getElementById('trendInfo').textContent=message;}
-function trendOptions(){
-  const select=document.getElementById('trendDate');
-  const days=Array.from(new Set(trendDays.concat([localDay(Date.now()),trendDay]))).sort().reverse();
-  select.replaceChildren();
-  days.forEach(function(day){const o=document.createElement('option');o.value=day;o.textContent=day+(day===localDay(Date.now())?'（今天）':'');select.appendChild(o);});
-  select.value=trendDay;
-  const i=days.indexOf(trendDay);
-  document.getElementById('trendPrev').disabled=i>=days.length-1;
-  document.getElementById('trendNext').disabled=i<=0;
-}
-function showTrendDay(day){
-  trendDay=day;trendRecord=null;trendOptions();drawChart();
-  if(!trendDb){trendStatus(trendError?'本机记录存储不可用。':'正在读取本机记录…');return;}
-  const seq=++trendReadSeq,tx=trendDb.transaction('days','readonly'),req=tx.objectStore('days').get(day);
-  req.onsuccess=function(){if(seq!==trendReadSeq||day!==trendDay)return;trendRecord=req.result||null;drawChart();};
-  req.onerror=function(){if(seq===trendReadSeq)trendStatus('读取记录失败。');};
-}
-function updateTrendDays(){
-  if(!trendDb)return;
-  const req=trendDb.transaction('days','readonly').objectStore('days').getAllKeys();
-  req.onsuccess=function(){trendDays=req.result;trendOptions();};
-}
-function saveTrendSample(ts,val){
-  if(!trendDb){if(!trendError)trendPending.push([ts,val]);return;}
-  const today=localDay(ts);
-  if(trendDay!==today&&trendDay===localDay(ts-86400000)){trendDay=today;trendRecord=null;trendOptions();}
-  const day=localDay(ts),tx=trendDb.transaction('days','readwrite'),store=tx.objectStore('days'),req=store.get(day);
-  let record;
-  req.onsuccess=function(){record=req.result||{date:day,minutes:{}};addMinute(record,ts,val);store.put(record);};
-  tx.oncomplete=function(){
-    if(!trendDays.includes(day))updateTrendDays();
-    if(trendDay===day&&record){trendRecord=record;drawChart();}
-  };
-  tx.onerror=function(){trendError=true;trendStatus('保存失败，请检查浏览器存储空间。');};
-}
-function clearTrendHistory(){
-  if(!trendDb)return;
-  const tx=trendDb.transaction('days','readwrite');tx.objectStore('days').clear();
-  tx.oncomplete=function(){trendDays=[];trendRecord=null;showTrendDay(localDay(Date.now()));};
-  tx.onerror=function(){trendStatus('删除日期记录失败。');};
-}
-function initTrendHistory(){
-  trendOptions();
-  document.getElementById('trendDate').onchange=function(){showTrendDay(this.value);};
-  document.getElementById('trendPrev').onclick=function(){
-    const s=document.getElementById('trendDate'),i=s.selectedIndex;if(i<s.options.length-1)showTrendDay(s.options[i+1].value);
-  };
-  document.getElementById('trendNext').onclick=function(){
-    const s=document.getElementById('trendDate'),i=s.selectedIndex;if(i>0)showTrendDay(s.options[i-1].value);
-  };
-  if(!('indexedDB' in window)){trendError=true;trendStatus('此浏览器不支持本机日期记录。');return;}
-  const old=samples.slice(),req=indexedDB.open('smart-watering-daily',1);
-  req.onupgradeneeded=function(){const db=req.result;db.createObjectStore('days',{keyPath:'date'});db.createObjectStore('meta');};
-  req.onerror=function(){trendError=true;trendStatus('无法打开本机日期记录。');};
-  req.onblocked=function(){trendStatus('记录存储被其他页面占用，请关闭旧页面后刷新。');};
-  req.onsuccess=function(){
-    const db=req.result,tx=db.transaction(['days','meta'],'readwrite'),meta=tx.objectStore('meta'),check=meta.get('migrated');
-    check.onsuccess=function(){
-      if(check.result)return;
-      const grouped={};
-      old.forEach(function(s){if(!Number.isFinite(s.ts)||!Number.isFinite(s.val))return;const day=localDay(s.ts);const rec=grouped[day]||(grouped[day]={date:day,minutes:{}});addMinute(rec,s.ts,s.val);});
-      Object.values(grouped).forEach(function(rec){tx.objectStore('days').put(rec);});
-      meta.put(true,'migrated');
-    };
-    tx.oncomplete=function(){trendDb=db;updateTrendDays();showTrendDay(trendDay);const pending=trendPending;trendPending=[];pending.forEach(function(p){saveTrendSample(p[0],p[1]);});};
-    tx.onerror=function(){trendError=true;trendStatus('初始化日期记录失败。');};
-    db.onversionchange=function(){db.close();trendDb=null;};
-  };
+function drawChart(){
+  const cv=document.getElementById('trendChart'),ctx=cv.getContext('2d'),w=cv.width,h=cv.height;ctx.clearRect(0,0,w,h);
+  const vs=samples.slice(-40);
+  if(vs.length<2){ctx.fillStyle=document.body.classList.contains('dark')?'#93a89c':'#8aa294';ctx.font='14px sans-serif';ctx.textAlign='center';ctx.fillText('采样不足 2 条，上报后自动绘制趋势图',w/2,h/2);return;}
+  const pad=34,pw=w-pad*2,ph=h-pad*2,sx=pw/(vs.length-1),t0=vs[0].ts,t1=Math.max(t0+1,vs[vs.length-1].ts);
+  ctx.strokeStyle=document.body.classList.contains('dark')?'rgba(255,255,255,.14)':'#e2ece3';ctx.lineWidth=1;
+  [0,50,100].forEach(function(v){const y=h-pad-(v/100)*ph;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(w-pad,y);ctx.stroke();ctx.fillStyle=document.body.classList.contains('dark')?'#93a89c':'#8aa294';ctx.font='11px sans-serif';ctx.textAlign='right';ctx.fillText(v+'%',pad-6,y+4);});
+  sessions.forEach(function(s){if(s.ts<t0||s.ts>t1)return;const x=pad+((s.ts-t0)/(t1-t0))*pw;ctx.fillStyle='rgba(56,189,248,.25)';ctx.fillRect(x-3,pad,6,ph);});
+  if(confirmedThreshold!==null){const ty=h-pad-(confirmedThreshold/100)*ph;ctx.save();ctx.setLineDash([6,6]);ctx.strokeStyle='rgba(245,158,11,.85)';ctx.beginPath();ctx.moveTo(pad,ty);ctx.lineTo(w-pad,ty);ctx.stroke();ctx.restore();ctx.fillStyle='#d97706';ctx.font='11px sans-serif';ctx.textAlign='left';ctx.fillText('阈值 '+confirmedThreshold+'%',pad+6,Math.max(14,ty-5));}
+  ctx.strokeStyle='rgba(107,127,118,.45)';ctx.lineWidth=1.5;ctx.beginPath();
+  vs.forEach(function(s,i){const x=pad+i*sx,y=h-pad-(s.val/100)*ph;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});ctx.stroke();
+  ctx.strokeStyle='#1f9d6c';ctx.lineWidth=2.5;ctx.beginPath();
+  vs.forEach(function(s,i){let sum=0,cnt=0;for(let k=Math.max(0,i-1);k<=Math.min(vs.length-1,i+1);k++){sum+=vs[k].val;cnt++;}const x=pad+i*sx,y=h-pad-((sum/cnt)/100)*ph;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});ctx.stroke();
 }
 
 
@@ -733,7 +657,6 @@ async function enablePushNotify(){
 }
 document.getElementById('notifyBtn').onclick=function(){enablePushNotify().catch(function(e){alert('开启通知失败：'+e.message);});};
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
-initTrendHistory();
 function renderAll(){renderStats();drawChart();renderTable();}
 </script>
 </body>

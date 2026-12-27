@@ -314,7 +314,7 @@ body.dark .theme-knob{background:rgba(255,255,255,.22)}
       <div class="card-title">水箱实时水位（water001）<span id="waterLastTime">等待数据</span></div>
       <div><span class="big-val" id="waterVal">--</span><span class="big-unit">%</span></div>
       <div class="water-progress" role="progressbar" aria-label="水箱水位" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="water-progress-fill" id="waterProgress"></div></div>
-      <div class="water-meta"><span class="status-pill" id="waterStatus">等待水位数据</span><span>保护阈值：&lt; 2%</span></div>
+      <div class="water-meta"><span class="status-pill" id="waterStatus">等待水位数据</span><span>保护阈值：<span id="waterLowDisplay">等待确认</span></span></div>
       <div class="water-protection">低于保护阈值时会锁定开泵操作。</div>
     </div>
 
@@ -470,7 +470,7 @@ document.getElementById('logoutBtn').onclick=function(){
   finalizeSession('切换密钥');
   if(devStatusTimer){clearInterval(devStatusTimer);devStatusTimer=null;}
   if(client){const o=client;client=null;o.removeAllListeners();o.end(true);}
-  appView.style.display='none';loginView.style.display='block';
+  appView.style.display='none';loginView.style.display='block';clearTimeout(waterLowTimer);document.getElementById('waterLowDisplay').textContent='等待确认';document.getElementById('waterLowSync').textContent='未同步';document.getElementById('waterLowSync').className='tag-warn';document.getElementById('waterLowInput').value='';
 };
 
 function setConn(s,t){document.getElementById('connDot').className='dot '+s;document.getElementById('connText').textContent=t;}
@@ -520,7 +520,7 @@ function startMqtt(key){
       const n = Number(msg.slice(5));
       if (Number.isInteger(n) && n >= 1 && n <= 100) {
        if (!isRet) markSeen();
-       WATER_LOW_PCT = n;
+       WATER_LOW_PCT = n; document.getElementById('waterLowDisplay').textContent = '< '+n+'%';
        document.getElementById('waterLowInput').value = n;
        const el = document.getElementById('waterLowSync');
        el.textContent = '已确认 ' + n + '%'; el.className = 'tag ok';
@@ -610,8 +610,8 @@ function finalizeSession(reason){
 
 function sendCmd(cmd){
   if(cmd==='on'&&((lastWaterPct!==null&&lastWaterPct<WATER_LOW_PCT)||waterLowProtected)){
-    alert('水槽缺水，当前水位低于 2%，本次手动开启已拦截，不执行！');
-    pushEvt('alert','手动开泵已拦截','缺水保护生效，当前水位 '+(lastWaterPct===null?'未知':lastWaterPct+'%')+'，保护阈值 < '+WATER_LOW_PCT+'%');
+    alert('水槽缺水，已触发低水位保护，本次手动开启已拦截，不执行！');
+    pushEvt('alert','手动开泵已拦截','缺水保护生效，当前水位 '+(lastWaterPct===null?'未知':lastWaterPct+'%')+'，保护阈值 '+document.getElementById('waterLowDisplay').textContent);
     renderAll();return;
   }
   if(!client||!client.connected){alert('尚未连接巴法云');return;}client.publish(T_PUMP,cmd);
@@ -631,7 +631,7 @@ let waterLowTimer = null;
   if (!Number.isInteger(v) || v < 1 || v > 100) { alert('请输入 1-100'); return; }
   if (!client || !client.connected) { alert('尚未连接'); return; }
   const el = document.getElementById('waterLowSync');
-  el.textContent = '等待设备确认'; el.className = 'tag warn';
+  el.textContent = '等待设备确认'; document.getElementById('waterLowDisplay').textContent = '等待确认'; el.className = 'tag warn';
   client.publish(T_CFG, 'wlow:' + v);
   clearTimeout(waterLowTimer);
   waterLowTimer = setTimeout(() => { el.textContent = '设备未确认'; el.className = 'tag warn'; }, 5000);

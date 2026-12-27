@@ -404,9 +404,7 @@ body.dark .theme-knob{background:rgba(255,255,255,.22)}
   </nav>
 </div>
 
-<script src="https://unpkg.com/mqtt/dist/mqtt.min.js" async></script>
 <script>
-const WSS_URL = 'wss://bemfa.com:9504/wss';
 const LS_KEY = 'bemfa_saved_key', LS_CFG = 'esp32_cfg_v1', LS_S = 'esp32_samples_v2', LS_W = 'esp32_sessions_v2', LS_E = 'esp32_events_v2';
 const LS_THEME='esp32_theme';
 const WATER_LOW_PCT = 2;
@@ -419,10 +417,15 @@ function applyTheme(t,redraw){document.body.classList.toggle('dark',t==='dark');
 applyTheme(readLocal(LS_THEME,'')||(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
 document.getElementById('themeBtn').onclick=function(){applyTheme(document.body.classList.contains('dark')?'light':'dark',true);};
 const T_SOIL='soil001', T_WATER='water001', T_PUMP='pump002', T_PSTATE='pumpstate', T_CFG='cfg001', T_CSTATE='cfgstate', T_DSTATE='devstate';
+const API_GET='https://api.bemfa.com/api/device/v1/data/3/get/';
+const API_GET_FALLBACK='https://apis.bemfa.com/va/getmsg';
+const API_POST='https://api.bemfa.com/api/device/v1/data/3/';
+const API_POST_FALLBACK='https://apis.bemfa.com/va/postmsg';
+const API_TIMEOUT_MS=8000, DEVICE_STATE_STALE_MS=15000;
 
-let client=null, currentFilter='all', confirmedThreshold=null, pendingThreshold=null, pendingCfgTimer=null;
-let deviceExplicitOffline=false, devStatusTimer=null;
-let deviceProbeStartedMs=0, lastCfgEchoMs=0, cfgProbeArmed=false, statusProbeTimer=null;
+let activeUid='', currentFilter='all', confirmedThreshold=null, pendingThreshold=null, pendingCfgTimer=null;
+let dataPollTimer=null, dataPollBusy=false, lastTopicSnapshots={};
+let latestDeviceState='', latestDeviceStateAtMs=null;
 let rawSampleCount=0, lastRawVal=null, stuckVal=null, stuckStreak=0, stuckAlerted=false, activeSession=null;
 let lastWaterPct=null, waterLowProtected=false, pumpStateRaw=null, pumpRunMode='待同步';
 
@@ -444,89 +447,80 @@ function enterConsole(){
   if(!/^[a-fA-F0-9]{32}$/.test(key)){loginErr.textContent='请输入有效的 32 位巴法云私钥！';return;}
   loginErr.textContent='';
   if(rememberChk.checked){if(!writeLocal(LS_KEY,key))return;}else if(!removeLocal(LS_KEY))return;
-  deviceProbeStartedMs=Date.now();lastCfgEchoMs=0;cfgProbeArmed=false;deviceExplicitOffline=false;
-  loginView.style.display='none';appView.style.display='block';renderAll();refreshDeviceStatus();
-  if(devStatusTimer)clearInterval(devStatusTimer);
-  devStatusTimer=setInterval(refreshDeviceStatus,2000);refreshDeviceStatus();
-  if(typeof window.mqtt==='undefined'){
-    setConn('','等待 MQTT 脚本加载...');
-    let w=0;const t=setInterval(function(){w+=300;if(typeof window.mqtt!=='undefined'){clearInterval(t);startMqtt(key);}else if(w>=6000){clearInterval(t);setConn('offline','mqtt.min.js 加载失败（检查网络）');}},300);
-  }else{startMqtt(key);}
+  activeUid=key;lastTopicSnapshots={};latestDeviceState='';latestDeviceStateAtMs=null;
+  loginView.style.display='none';appView.style.display='block';renderAll();
+  setConn('','连接巴法云...');startHttpPolling();refreshDeviceStatus();
 }
 document.getElementById('enterBtn').addEventListener('click',enterConsole);
 keyInput.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();enterConsole();}});
 document.getElementById('logoutBtn').onclick=function(){
   finalizeSession('切换密钥');
-  if(devStatusTimer){clearInterval(devStatusTimer);devStatusTimer=null;}
-  if(statusProbeTimer){clearInterval(statusProbeTimer);statusProbeTimer=null;}
-  if(client){const o=client;client=null;o.removeAllListeners();o.end(true);}
+  stopHttpPolling();activeUid='';
   appView.style.display='none';loginView.style.display='block';
 };
 
 function setConn(s,t){document.getElementById('connDot').className='dot '+s;document.getElementById('connText').textContent=t;}
 function refreshDeviceStatus(){
   const d=document.getElementById('devDot'),t=document.getElementById('devText');
-  const now=Date.now(),echoAge=lastCfgEchoMs?now-lastCfgEchoMs:Infinity;
-  const online=!!client&&client.connected&&!deviceExplicitOffline&&lastCfgEchoMs>=deviceProbeStartedMs&&echoAge<4000;
+  const online=latestDeviceState==='online'&&(latestDeviceStateAtMs===null||Date.now()-latestDeviceStateAtMs<=DEVICE_STATE_STALE_MS);
   d.className='dot '+(online?'online':'offline');
   t.textContent=online?'设备在线':'设备离线';
 }
 
-function probeDeviceStatus(){
-  if(!client||!client.connected){refreshDeviceStatus();return;}
-  cfgProbeArmed=true;
-  client.publish(T_CFG,'get');
-  refreshDeviceStatus();
+async function fetchJson(url,options){
+  const controller=new AbortController(),timer=setTimeout(function(){controller.abort();},API_TIMEOUT_MS);
+  try{const response=await fetch(url,Object.assign({},options||{},{signal:controller.signal,cache:'no-store'}));const raw=await response.text();let json;try{json=JSON.parse(raw);}catch(e){json={raw:raw};}if(!response.ok)throw new Error('HTTP '+response.status);return json;}
+  finally{clearTimeout(timer);}
 }
-
-function startMqtt(key){
-  if(client){client.removeAllListeners();client.end(true);client=null;}
-  setConn('','连接巴法云...');
-  const c=window.mqtt.connect(WSS_URL,{clientId:key,clean:true,reconnectPeriod:3000,connectTimeout:8000});
-  client=c;
-  c.on('connect',function(){
-    if(client!==c)return;lastCfgEchoMs=0;cfgProbeArmed=false;deviceExplicitOffline=false;setConn('online','已连接mqtt云平台');refreshDeviceStatus();
-    c.subscribe([T_SOIL,T_WATER,T_PUMP,T_PSTATE,T_CFG,T_CSTATE,T_DSTATE],function(err){
-      if(err){setConn('offline','订阅主题失败');return;}
-      probeDeviceStatus();
-      if(statusProbeTimer)clearInterval(statusProbeTimer);
-      statusProbeTimer=setInterval(probeDeviceStatus,2000);
+function apiOk(json){const code=json&&json.code!==undefined?String(json.code):json&&json.data&&json.data.code!==undefined?String(json.data.code):null;return code===null||code==='0'||code==='200';}
+function extractLatest(json){
+  if(!json||typeof json!=='object')return null;let node=json.data!==undefined?json.data:json;if(Array.isArray(node))node=node[0];if(node&&typeof node==='object'&&Array.isArray(node.data))node=node.data[0];
+  if(typeof node==='string'||typeof node==='number')return{msg:String(node),atMs:null};if(!node||typeof node!=='object')return null;
+  const msg=node.msg!==undefined?node.msg:(node.message!==undefined?node.message:(node.value!==undefined?node.value:null));if(msg===null||msg===undefined)return null;
+  const stamp=node.unix!==undefined?node.unix:(node.timestamp!==undefined?node.timestamp:(node.time!==undefined?node.time:null));let atMs=null;
+  if(typeof stamp==='number'&&isFinite(stamp))atMs=stamp<1e12?stamp*1000:stamp;else if(typeof stamp==='string'&&stamp.trim()){const n=Number(stamp);if(isFinite(n)&&n>0)atMs=n<1e12?n*1000:n;else{const parsed=Date.parse(stamp.replace(/-/g,'/'));if(!isNaN(parsed))atMs=parsed;}}
+  return{msg:String(msg).trim(),atMs};
+}
+async function getTopic(topic){
+  const query='?uid='+encodeURIComponent(activeUid)+'&topic='+encodeURIComponent(topic)+'&type=3&num=1';let firstError=null;
+  for(const base of [API_GET,API_GET_FALLBACK]){try{const json=await fetchJson(base+query);if(!apiOk(json))throw new Error('巴法云读取失败');return extractLatest(json);}catch(e){if(!firstError)firstError=e;}}
+  throw firstError||new Error('巴法云读取失败');
+}
+async function postTopic(topic,msg){
+  const body=new URLSearchParams({uid:activeUid,topic:topic,type:'3',msg:String(msg)});let firstError=null;
+  for(const base of [API_POST,API_POST_FALLBACK]){try{const json=await fetchJson(base,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()});if(!apiOk(json))throw new Error('巴法云下发失败');return json;}catch(e){if(!firstError)firstError=e;}}
+  throw firstError||new Error('巴法云下发失败');
+}
+function snapshotChanged(topic,item){const key=item?String(item.atMs)+'|'+item.msg:'';if(lastTopicSnapshots[topic]===key)return false;lastTopicSnapshots[topic]=key;return !!item;}
+function applyCfgEcho(msg,isRet){
+  const v=parseInt(msg,10);if(isNaN(v)||v<1||v>99)return;
+  const prev=confirmedThreshold;confirmedThreshold=v;writeLocal(LS_CFG,String(v));document.getElementById('thresholdInput').value=v;
+  if(pendingCfgTimer){clearTimeout(pendingCfgTimer);pendingCfgTimer=null;}pendingThreshold=null;
+  const el=document.getElementById('cfgSyncText');el.textContent='已确认 '+v+'%';el.className='tag-ok';
+  if(prev!==v&&!isRet)pushEvt('cfg','阈值生效 '+v+'%','此前 '+(prev===null?'--':prev+'%')+' → '+v+'%');
+}
+async function pollDeviceData(){
+  if(dataPollBusy||!activeUid)return;dataPollBusy=true;
+  try{
+    const topics=[T_SOIL,T_WATER,T_PSTATE,T_CSTATE,T_DSTATE];
+    const results=await Promise.allSettled(topics.map(getTopic));let successes=0;
+    results.forEach(function(result,index){
+      if(result.status!=='fulfilled'||!result.value)return;successes++;
+      const topic=topics[index],item=result.value,isNew=snapshotChanged(topic,item);
+      if(topic===T_DSTATE){const state=item.msg.toLowerCase();latestDeviceState=state;latestDeviceStateAtMs=item.atMs;refreshDeviceStatus();}
+      else if(!isNew)return;
+      else if(topic===T_SOIL){const value=parseFloat(item.msg);if(isFinite(value))onSoil(value,false);}
+      else if(topic===T_WATER){const value=parseFloat(item.msg);if(isFinite(value))onWater(value,false);}
+      else if(topic===T_PSTATE)onPumpState(item.msg,false);
+      else if(topic===T_CSTATE)applyCfgEcho(item.msg,false);
     });
-  });
-  c.on('reconnect',function(){if(client===c){setConn('','重连中...');refreshDeviceStatus();}});
-  c.on('error',function(){if(client===c){setConn('offline','连接异常');refreshDeviceStatus();}});
-  c.on('offline',function(){if(client===c){finalizeSession('MQTT 断开');setConn('offline','已断开，重连中...');refreshDeviceStatus();}});
-  c.on('close',function(){if(client&&client===c&&!c.connected){setConn('offline','连接断开');refreshDeviceStatus();}});
-  c.on('message',function(topic,payload,packet){
-    if(client!==c)return;
-    const msg=payload.toString().trim(),isRet=!!(packet&&packet.retain);
-    if(topic===T_DSTATE){
-      const s=msg.toLowerCase();
-      if(s==='offline'){deviceExplicitOffline=true;refreshDeviceStatus();}
-      return;
-    }
-    if(topic===T_SOIL){
-      const n=parseFloat(msg);if(!isNaN(n)){onSoil(n,isRet);renderAll();}
-    }else if(topic===T_WATER){
-      const n=parseFloat(msg);if(!isNaN(n)){onWater(n,isRet);renderAll();}
-    }else if(topic===T_PUMP){
-      if(!isRet){pushEvt('cmd','下发 '+msg,'主题 '+T_PUMP+' ← '+msg);renderAll();}
-    }else if(topic===T_PSTATE){
-      onPumpState(msg,isRet);renderAll();
-    }else if(topic===T_CSTATE){
-      const v=parseInt(msg,10);
-      if(!isNaN(v)&&v>=1&&v<=99){
-        const prev=confirmedThreshold;confirmedThreshold=v;writeLocal(LS_CFG,String(v));
-        if(cfgProbeArmed){lastCfgEchoMs=Date.now();deviceExplicitOffline=false;refreshDeviceStatus();}
-        document.getElementById('thresholdInput').value=v;
-        if(pendingCfgTimer){clearTimeout(pendingCfgTimer);pendingCfgTimer=null;}pendingThreshold=null;
-        const el=document.getElementById('cfgSyncText');el.textContent='已确认 '+v+'%';el.className='tag-ok';
-        if(prev!==v&&!isRet)pushEvt('cfg','阈值生效 '+v+'%','此前 '+(prev===null?'--':prev+'%')+' → '+v+'%');
-        renderAll();
-      }
-    }
-  });
+    if(successes){setConn('online','已连接巴法云');renderAll();}else setConn('offline','连接异常');
+  }catch(e){setConn('offline','连接异常');}
+  finally{dataPollBusy=false;refreshDeviceStatus();}
 }
+function startHttpPolling(){stopHttpPolling();pollDeviceData();dataPollTimer=setInterval(pollDeviceData,2000);}
+function stopHttpPolling(){if(dataPollTimer){clearInterval(dataPollTimer);dataPollTimer=null;}dataPollBusy=false;}
+
 
 function nowStr(){return new Date().toLocaleString('zh-CN',{hour12:false});}
 function pushEvt(cat,sum,det){events.unshift({ts:Date.now(),time:nowStr(),category:cat,summary:sum,detail:det});if(events.length>200)events.pop();saveStores();}
@@ -593,20 +587,20 @@ function finalizeSession(reason){
   activeSession=null;saveStores();
 }
 
-function sendCmd(cmd){
+async function sendCmd(cmd){
   if(cmd==='on'&&((lastWaterPct!==null&&lastWaterPct<WATER_LOW_PCT)||waterLowProtected)){
     alert('水槽缺水，当前水位低于 2%，本次手动开启已拦截，不执行！');
-    pushEvt('alert','手动开泵已拦截','缺水保护生效，当前水位 '+(lastWaterPct===null?'未知':lastWaterPct+'%')+'，保护阈值 < '+WATER_LOW_PCT+'%');
-    renderAll();return;
+    pushEvt('alert','手动开泵已拦截','缺水保护生效，当前水位 '+(lastWaterPct===null?'未知':lastWaterPct+'%')+'，保护阈值 < '+WATER_LOW_PCT+'%');renderAll();return;
   }
-  if(!client||!client.connected){alert('尚未连接巴法云');return;}client.publish(T_PUMP,cmd);
+  if(!activeUid){alert('尚未连接巴法云');return;}
+  try{await postTopic(T_PUMP,cmd);pushEvt('cmd','下发 '+cmd,'主题 '+T_PUMP+' ← '+cmd);renderAll();}catch(e){alert('指令下发失败：'+(e&&e.message?e.message:e));}
 }
-function saveThreshold(){
+async function saveThreshold(){
   const v=parseInt(document.getElementById('thresholdInput').value,10);
   if(isNaN(v)||v<1||v>99){alert('请输入 1~99');return;}
-  if(!client||!client.connected){alert('尚未连接巴法云');return;}
+  if(!activeUid){alert('尚未连接巴法云');return;}
   pendingThreshold=v;const el=document.getElementById('cfgSyncText');el.textContent='已下发 '+v+'%（待确认）';el.className='tag-warn';
-  client.publish(T_CFG,String(v));pushEvt('cfg','下发阈值 '+v+'%','等待设备回显');renderAll();
+  try{await postTopic(T_CFG,String(v));pushEvt('cfg','下发阈值 '+v+'%','等待设备回显');renderAll();}catch(e){pendingThreshold=null;el.textContent='下发失败';el.className='tag-err';alert('阈值下发失败：'+(e&&e.message?e.message:e));return;}
   if(pendingCfgTimer)clearTimeout(pendingCfgTimer);
   pendingCfgTimer=setTimeout(function(){if(pendingThreshold!==null){el.textContent='未收到回显';el.className='tag-err';pushEvt('alert','阈值同步超时','5s 内未收到 '+T_CSTATE);renderAll();}},5000);
 }

@@ -410,6 +410,7 @@ const WSS_URL = 'wss://bemfa.com:9504/wss';
 const LS_KEY = 'bemfa_saved_key', LS_CFG = 'esp32_cfg_v1', LS_S = 'esp32_samples_v2', LS_W = 'esp32_sessions_v2', LS_E = 'esp32_events_v2';
 const LS_THEME='esp32_theme';
 const WATER_LOW_PCT = 2;
+const DEVICE_HEARTBEAT_TIMEOUT_MS = 15000;
 const loginErr=document.getElementById('loginErr');
 function showStorageError(e){loginErr.textContent='本地存储访问失败：'+(e&&e.message?e.message:String(e));}
 function readLocal(key,fallback){try{const value=localStorage.getItem(key);return value===null?fallback:value;}catch(e){showStorageError(e);return fallback;}}
@@ -421,8 +422,7 @@ document.getElementById('themeBtn').onclick=function(){applyTheme(document.body.
 const T_SOIL='soil001', T_WATER='water001', T_PUMP='pump002', T_PSTATE='pumpstate', T_CFG='cfg001', T_CSTATE='cfgstate', T_DSTATE='devstate';
 
 let client=null, currentFilter='all', confirmedThreshold=null, pendingThreshold=null, pendingCfgTimer=null;
-let deviceExplicitOffline=false, devStatusTimer=null;
-let deviceProbeStartedMs=0, lastCfgEchoMs=0, cfgProbeArmed=false, statusProbeTimer=null;
+let lastDeviceSeenMs=0, deviceExplicitOffline=false, deviceRetainedOnline=false, devStatusTimer=null, connectTimeMs=0;
 let rawSampleCount=0, lastRawVal=null, stuckVal=null, stuckStreak=0, stuckAlerted=false, activeSession=null;
 let lastWaterPct=null, waterLowProtected=false, pumpStateRaw=null, pumpRunMode='待同步';
 
@@ -444,8 +444,7 @@ function enterConsole(){
   if(!/^[a-fA-F0-9]{32}$/.test(key)){loginErr.textContent='请输入有效的 32 位巴法云私钥！';return;}
   loginErr.textContent='';
   if(rememberChk.checked){if(!writeLocal(LS_KEY,key))return;}else if(!removeLocal(LS_KEY))return;
-  deviceProbeStartedMs=Date.now();lastCfgEchoMs=0;cfgProbeArmed=false;deviceExplicitOffline=false;
-  loginView.style.display='none';appView.style.display='block';renderAll();refreshDeviceStatus();
+  loginView.style.display='none';appView.style.display='block';connectTimeMs=Date.now();renderAll();
   if(devStatusTimer)clearInterval(devStatusTimer);
   devStatusTimer=setInterval(refreshDeviceStatus,2000);refreshDeviceStatus();
   if(typeof window.mqtt==='undefined'){
@@ -458,28 +457,27 @@ keyInput.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDef
 document.getElementById('logoutBtn').onclick=function(){
   finalizeSession('切换密钥');
   if(devStatusTimer){clearInterval(devStatusTimer);devStatusTimer=null;}
-  if(statusProbeTimer){clearInterval(statusProbeTimer);statusProbeTimer=null;}
   if(client){const o=client;client=null;o.removeAllListeners();o.end(true);}
   appView.style.display='none';loginView.style.display='block';
 };
 
 function setConn(s,t){document.getElementById('connDot').className='dot '+s;document.getElementById('connText').textContent=t;}
+function markSeen(){lastDeviceSeenMs=Date.now();deviceExplicitOffline=false;deviceRetainedOnline=false;refreshDeviceStatus();}
 function refreshDeviceStatus(){
   const d=document.getElementById('devDot'),t=document.getElementById('devText');
-  const now=Date.now(),echoAge=lastCfgEchoMs?now-lastCfgEchoMs:Infinity;
-  if(deviceExplicitOffline){d.className='dot offline';t.textContent='设备状态：离线';return;}
-  if(deviceProbeStartedMs&&now-deviceProbeStartedMs>=4000&&lastCfgEchoMs<deviceProbeStartedMs){d.className='dot offline';t.textContent='设备离线（4s 内无 cfgstate 回显）';return;}
   if(!client||!client.connected){d.className='dot offline';t.textContent='设备状态：未知（云端未连）';return;}
-  if(lastCfgEchoMs>=deviceProbeStartedMs&&echoAge<4000){d.className='dot online';t.textContent='设备在线（cfgstate 已回显）';return;}
-  if(deviceProbeStartedMs&&now-deviceProbeStartedMs<4000){d.className='dot';t.textContent='设备状态：等待阈值回显';return;}
-  d.className='dot offline';t.textContent='设备离线（4s 内无 cfgstate 回显）';
-}
-
-function probeDeviceStatus(){
-  if(!client||!client.connected){refreshDeviceStatus();return;}
-  cfgProbeArmed=true;
-  client.publish(T_CFG,'get');
-  refreshDeviceStatus();
+  if(deviceExplicitOffline){d.className='dot offline';t.textContent='设备状态：离线';return;}
+  if(!lastDeviceSeenMs){
+    if(deviceRetainedOnline){d.className='dot online';t.textContent='设备在线（云端状态，等待实时心跳）';return;}
+    const waitingMs=connectTimeMs?Date.now()-connectTimeMs:0;
+    if(waitingMs<DEVICE_HEARTBEAT_TIMEOUT_MS){d.className='dot';t.textContent='设备状态：等待实时心跳';return;}
+    d.className='dot';t.textContent='设备状态：未收到实时心跳';return;
+  }
+  const ms=Date.now()-lastDeviceSeenMs;
+  if(ms<=DEVICE_HEARTBEAT_TIMEOUT_MS){d.className='dot online';t.textContent='设备在线';}
+  else if(ms<=30000){d.className='dot';t.textContent='同步延迟（'+Math.round(ms/1000)+'s）';}
+  else if(deviceRetainedOnline){d.className='dot online';t.textContent='设备在线（云端状态，实时心跳暂缺）';}
+  else{d.className='dot offline';t.textContent='设备离线（心跳超时）';}
 }
 
 function startMqtt(key){
@@ -488,12 +486,10 @@ function startMqtt(key){
   const c=window.mqtt.connect(WSS_URL,{clientId:key,clean:true,reconnectPeriod:3000,connectTimeout:8000});
   client=c;
   c.on('connect',function(){
-    if(client!==c)return;lastCfgEchoMs=0;cfgProbeArmed=false;deviceExplicitOffline=false;setConn('online','已连接mqtt云平台');refreshDeviceStatus();
+    if(client!==c)return;connectTimeMs=Date.now();lastDeviceSeenMs=0;deviceExplicitOffline=false;deviceRetainedOnline=false;setConn('online','已连接mqtt云平台');refreshDeviceStatus();
     c.subscribe([T_SOIL,T_WATER,T_PUMP,T_PSTATE,T_CFG,T_CSTATE,T_DSTATE],function(err){
       if(err){setConn('offline','订阅主题失败');return;}
-      probeDeviceStatus();
-      if(statusProbeTimer)clearInterval(statusProbeTimer);
-      statusProbeTimer=setInterval(probeDeviceStatus,2000);
+      c.publish(T_CFG,'get');refreshDeviceStatus();
     });
   });
   c.on('reconnect',function(){if(client===c){setConn('','重连中...');refreshDeviceStatus();}});
@@ -505,22 +501,22 @@ function startMqtt(key){
     const msg=payload.toString().trim(),isRet=!!(packet&&packet.retain);
     if(topic===T_DSTATE){
       const s=msg.toLowerCase();
-      if(s==='offline'){deviceExplicitOffline=true;refreshDeviceStatus();}
+      if(s==='offline'){deviceExplicitOffline=true;deviceRetainedOnline=false;refreshDeviceStatus();}
+      else if(s==='online'){if(isRet){deviceRetainedOnline=true;deviceExplicitOffline=false;refreshDeviceStatus();}else markSeen();}
       return;
     }
     if(topic===T_SOIL){
-      const n=parseFloat(msg);if(!isNaN(n)){onSoil(n,isRet);renderAll();}
+      if(!isRet)markSeen();const n=parseFloat(msg);if(!isNaN(n)){onSoil(n,isRet);renderAll();}
     }else if(topic===T_WATER){
-      const n=parseFloat(msg);if(!isNaN(n)){onWater(n,isRet);renderAll();}
+      if(!isRet)markSeen();const n=parseFloat(msg);if(!isNaN(n)){onWater(n,isRet);renderAll();}
     }else if(topic===T_PUMP){
       if(!isRet){pushEvt('cmd','下发 '+msg,'主题 '+T_PUMP+' ← '+msg);renderAll();}
     }else if(topic===T_PSTATE){
-      onPumpState(msg,isRet);renderAll();
+      if(!isRet)markSeen();onPumpState(msg,isRet);renderAll();
     }else if(topic===T_CSTATE){
-      const v=parseInt(msg,10);
+      if(!isRet)markSeen();const v=parseInt(msg,10);
       if(!isNaN(v)&&v>=1&&v<=99){
         const prev=confirmedThreshold;confirmedThreshold=v;writeLocal(LS_CFG,String(v));
-        if(cfgProbeArmed){lastCfgEchoMs=Date.now();deviceExplicitOffline=false;refreshDeviceStatus();}
         document.getElementById('thresholdInput').value=v;
         if(pendingCfgTimer){clearTimeout(pendingCfgTimer);pendingCfgTimer=null;}pendingThreshold=null;
         const el=document.getElementById('cfgSyncText');el.textContent='已确认 '+v+'%';el.className='tag-ok';

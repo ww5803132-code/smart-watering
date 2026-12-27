@@ -340,6 +340,18 @@ body.dark .theme-knob{background:rgba(255,255,255,.22)}
           <button type="button" class="btn-save" onclick="saveThreshold()">保存阈值</button>
         </div>
       </div>
+       <div class="cfg-box">
+        <div class="card-title" style="margin-bottom:4px">
+          <span>水箱水位阈值 (cfg001 → cfgstate)</span>
+          <span id="waterLowSync" class="tag-warn">未同步</span>
+        </div>
+        <div class="cfg-row">
+          <input id="waterLowInput" class="cfg-input" type="number" min="1" max="100" placeholder="--">
+          <span style="font-size:13px;color:#6b7f76">%</span>
+          <button type="button" class="btn-save" onclick="saveWaterLow()">保存阈值</button>
+        </div>
+      </div>
+    
     </div>
   </div>
 
@@ -409,7 +421,7 @@ body.dark .theme-knob{background:rgba(255,255,255,.22)}
 const WSS_URL = 'wss://bemfa.com:9504/wss';
 const LS_KEY = 'bemfa_saved_key', LS_CFG = 'esp32_cfg_v1', LS_S = 'esp32_samples_v2', LS_W = 'esp32_sessions_v2', LS_E = 'esp32_events_v2';
 const LS_THEME='esp32_theme';
-const WATER_LOW_PCT = 2;
+let WATER_LOW_PCT = 2;
 const DEVICE_HEARTBEAT_TIMEOUT_MS = 15000;
 const loginErr=document.getElementById('loginErr');
 function showStorageError(e){loginErr.textContent='本地存储访问失败：'+(e&&e.message?e.message:String(e));}
@@ -504,6 +516,20 @@ function startMqtt(key){
     }else if(topic===T_PSTATE){
       if(!isRet)markSeen();onPumpState(msg,isRet);renderAll();
     }else if(topic===T_CSTATE){
+     if (msg.startsWith('wlow:')) {
+      const n = Number(msg.slice(5));
+      if (Number.isInteger(n) && n >= 1 && n <= 100) {
+       if (!isRet) markSeen();
+       WATER_LOW_PCT = n;
+       document.getElementById('waterLowInput').value = n;
+       const el = document.getElementById('waterLowSync');
+       el.textContent = '已确认 ' + n + '%'; el.className = 'tag ok';
+       clearTimeout(waterLowTimer);
+       if (lastWaterPct !== null) { const stamp = document.getElementById('waterLastTime'); const oldStamp = stamp.textContent; onWater(lastWaterPct, true); stamp.textContent = oldStamp; }
+       renderAll();
+      }
+      return;
+     }
       if(!isRet)markSeen();const v=parseInt(msg,10);
       if(!isNaN(v)&&v>=1&&v<=99){
         const prev=confirmedThreshold;confirmedThreshold=v;writeLocal(LS_CFG,String(v));
@@ -599,7 +625,18 @@ function saveThreshold(){
   if(pendingCfgTimer)clearTimeout(pendingCfgTimer);
   pendingCfgTimer=setTimeout(function(){if(pendingThreshold!==null){el.textContent='未收到回显';el.className='tag-err';pushEvt('alert','阈值同步超时','5s 内未收到 '+T_CSTATE);renderAll();}},5000);
 }
-function setFilter(f){currentFilter=f;document.querySelectorAll('.filter-btn').forEach(function(b){b.classList.toggle('active',b.dataset.filter===f);});positionFilterSlider();renderTable();}
+let waterLowTimer = null;
+ function saveWaterLow() {
+  const v = Number(document.getElementById('waterLowInput').value);
+  if (!Number.isInteger(v) || v < 1 || v > 100) { alert('请输入 1-100'); return; }
+  if (!client || !client.connected) { alert('尚未连接'); return; }
+  const el = document.getElementById('waterLowSync');
+  el.textContent = '等待设备确认'; el.className = 'tag warn';
+  client.publish(T_CFG, 'wlow:' + v);
+  clearTimeout(waterLowTimer);
+  waterLowTimer = setTimeout(() => { el.textContent = '设备未确认'; el.className = 'tag warn'; }, 5000);
+ }
+ function setFilter(f){currentFilter=f;document.querySelectorAll('.filter-btn').forEach(function(b){b.classList.toggle('active',b.dataset.filter===f);});positionFilterSlider();renderTable();}
 function clearHistory(){if(!confirm('确定删除全部本地记录？'))return;samples=[];sessions=[];events=[];activeSession=null;rawSampleCount=0;lastRawVal=null;stuckStreak=0;stuckAlerted=false;removeLocal(LS_S);removeLocal(LS_W);removeLocal(LS_E);renderAll();}
 function deleteCurrentPage(){
   const names={soil:'湿度采样',water:'浇水轮次',cfg:'控制与阈值',alert:'告警诊断'};

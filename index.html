@@ -422,7 +422,7 @@ document.getElementById('themeBtn').onclick=function(){applyTheme(document.body.
 const T_SOIL='soil001', T_WATER='water001', T_PUMP='pump002', T_PSTATE='pumpstate', T_CFG='cfg001', T_CSTATE='cfgstate', T_DSTATE='devstate';
 
 let client=null, currentFilter='all', confirmedThreshold=null, pendingThreshold=null, pendingCfgTimer=null;
-let lastDeviceSeenMs=0, deviceExplicitOffline=false, deviceRetainedOnline=false, devStatusTimer=null, connectTimeMs=0;
+let lastDeviceSeenMs=0, deviceExplicitOffline=false, devStatusTimer=null, connectTimeMs=0;
 let rawSampleCount=0, lastRawVal=null, stuckVal=null, stuckStreak=0, stuckAlerted=false, activeSession=null;
 let lastWaterPct=null, waterLowProtected=false, pumpStateRaw=null, pumpRunMode='待同步';
 
@@ -462,21 +462,19 @@ document.getElementById('logoutBtn').onclick=function(){
 };
 
 function setConn(s,t){document.getElementById('connDot').className='dot '+s;document.getElementById('connText').textContent=t;}
-function markSeen(){lastDeviceSeenMs=Date.now();deviceExplicitOffline=false;deviceRetainedOnline=false;refreshDeviceStatus();}
+function markSeen(){lastDeviceSeenMs=Date.now();deviceExplicitOffline=false;refreshDeviceStatus();}
 function refreshDeviceStatus(){
   const d=document.getElementById('devDot'),t=document.getElementById('devText');
   if(!client||!client.connected){d.className='dot offline';t.textContent='设备状态：未知（云端未连）';return;}
   if(deviceExplicitOffline){d.className='dot offline';t.textContent='设备状态：离线';return;}
   if(!lastDeviceSeenMs){
-    if(deviceRetainedOnline){d.className='dot online';t.textContent='设备在线（云端状态，等待实时心跳）';return;}
     const waitingMs=connectTimeMs?Date.now()-connectTimeMs:0;
     if(waitingMs<DEVICE_HEARTBEAT_TIMEOUT_MS){d.className='dot';t.textContent='设备状态：等待实时心跳';return;}
-    d.className='dot';t.textContent='设备状态：未收到实时心跳';return;
+    d.className='dot offline';t.textContent='设备离线（15s 未收到实时心跳）';return;
   }
   const ms=Date.now()-lastDeviceSeenMs;
   if(ms<=DEVICE_HEARTBEAT_TIMEOUT_MS){d.className='dot online';t.textContent='设备在线';}
   else if(ms<=30000){d.className='dot';t.textContent='同步延迟（'+Math.round(ms/1000)+'s）';}
-  else if(deviceRetainedOnline){d.className='dot online';t.textContent='设备在线（云端状态，实时心跳暂缺）';}
   else{d.className='dot offline';t.textContent='设备离线（心跳超时）';}
 }
 
@@ -486,7 +484,7 @@ function startMqtt(key){
   const c=window.mqtt.connect(WSS_URL,{clientId:key,clean:true,reconnectPeriod:3000,connectTimeout:8000});
   client=c;
   c.on('connect',function(){
-    if(client!==c)return;connectTimeMs=Date.now();lastDeviceSeenMs=0;deviceExplicitOffline=false;deviceRetainedOnline=false;setConn('online','已连接mqtt云平台');refreshDeviceStatus();
+    if(client!==c)return;connectTimeMs=Date.now();lastDeviceSeenMs=0;deviceExplicitOffline=false;setConn('online','已连接mqtt云平台');refreshDeviceStatus();
     c.subscribe([T_SOIL,T_WATER,T_PUMP,T_PSTATE,T_CFG,T_CSTATE,T_DSTATE],function(err){
       if(err){setConn('offline','订阅主题失败');return;}
       c.publish(T_CFG,'get');refreshDeviceStatus();
@@ -501,8 +499,8 @@ function startMqtt(key){
     const msg=payload.toString().trim(),isRet=!!(packet&&packet.retain);
     if(topic===T_DSTATE){
       const s=msg.toLowerCase();
-      if(s==='offline'){deviceExplicitOffline=true;deviceRetainedOnline=false;refreshDeviceStatus();}
-      else if(s==='online'){if(isRet){deviceRetainedOnline=true;deviceExplicitOffline=false;refreshDeviceStatus();}else markSeen();}
+      if(s==='offline'){deviceExplicitOffline=true;refreshDeviceStatus();}
+      else if(s==='online'&&!isRet){markSeen();}
       return;
     }
     if(topic===T_SOIL){

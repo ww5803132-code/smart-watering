@@ -410,6 +410,7 @@ const WSS_URL = 'wss://bemfa.com:9504/wss';
 const LS_KEY = 'bemfa_saved_key', LS_CFG = 'esp32_cfg_v1', LS_S = 'esp32_samples_v2', LS_W = 'esp32_sessions_v2', LS_E = 'esp32_events_v2';
 const LS_THEME='esp32_theme';
 const WATER_LOW_PCT = 2;
+const DEVICE_HEARTBEAT_TIMEOUT_MS = 15000;
 const loginErr=document.getElementById('loginErr');
 function showStorageError(e){loginErr.textContent='本地存储访问失败：'+(e&&e.message?e.message:String(e));}
 function readLocal(key,fallback){try{const value=localStorage.getItem(key);return value===null?fallback:value;}catch(e){showStorageError(e);return fallback;}}
@@ -466,9 +467,13 @@ function refreshDeviceStatus(){
   const d=document.getElementById('devDot'),t=document.getElementById('devText');
   if(!client||!client.connected){d.className='dot offline';t.textContent='设备状态：未知（云端未连）';return;}
   if(deviceExplicitOffline){d.className='dot offline';t.textContent='设备状态：离线';return;}
-  if(!lastDeviceSeenMs){d.className='dot';t.textContent='设备状态：等待心跳';return;}
+  if(!lastDeviceSeenMs){
+    const waitingMs=connectTimeMs?Date.now()-connectTimeMs:0;
+    if(waitingMs<DEVICE_HEARTBEAT_TIMEOUT_MS){d.className='dot';t.textContent='设备状态：等待实时心跳';return;}
+    d.className='dot offline';t.textContent='设备离线（15s 未收到实时心跳）';return;
+  }
   const ms=Date.now()-lastDeviceSeenMs;
-  if(ms<=15000){d.className='dot online';t.textContent='设备在线';}
+  if(ms<=DEVICE_HEARTBEAT_TIMEOUT_MS){d.className='dot online';t.textContent='设备在线';}
   else if(ms<=30000){d.className='dot';t.textContent='同步延迟（'+Math.round(ms/1000)+'s）';}
   else{d.className='dot offline';t.textContent='设备离线（心跳超时）';}
 }
@@ -479,7 +484,7 @@ function startMqtt(key){
   const c=window.mqtt.connect(WSS_URL,{clientId:key,clean:true,reconnectPeriod:3000,connectTimeout:8000});
   client=c;
   c.on('connect',function(){
-    if(client!==c)return;connectTimeMs=Date.now();setConn('online','已连接mqtt云平台');
+    if(client!==c)return;connectTimeMs=Date.now();lastDeviceSeenMs=0;deviceExplicitOffline=false;setConn('online','已连接mqtt云平台');refreshDeviceStatus();
     c.subscribe([T_SOIL,T_WATER,T_PUMP,T_PSTATE,T_CFG,T_CSTATE,T_DSTATE],function(err){
       if(err){setConn('offline','订阅主题失败');return;}
       c.publish(T_CFG,'get');refreshDeviceStatus();

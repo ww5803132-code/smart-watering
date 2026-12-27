@@ -380,7 +380,7 @@ body.dark .theme-knob{background:rgba(255,255,255,.22)}
         <span><i class="lg-dot" style="background:#38bdf8;height:8px;width:4px"></i>浇水</span>
       </div>
     </div>
-    <canvas id="trendChart" width="900" height="210"></canvas>
+    <canvas id="trendChart" width="900" height="210"></canvas><div style="margin-top:24px"><div class="card-title">按日期查看浇水日志</div><label for="waterLogDate">日期：</label><input id="waterLogDate" type="date" onchange="renderDatedWaterLogs()"> <button type="button" class="btn-export" onclick="document.getElementById('waterLogDate').value='';renderDatedWaterLogs()">全部日期</button><p>仅显示本浏览器保留的记录（最多200条），尚未同步到 GitHub</p><div id="datedWaterLogs"></div></div>
   </div>
 
   </section>
@@ -754,7 +754,7 @@ async function enablePushNotify(){
 }
 document.getElementById('notifyBtn').onclick=function(){enablePushNotify().catch(function(e){alert('开启通知失败：'+e.message);});};
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
-function renderAll(){renderStats();drawChart();renderTable();}
+function renderDatedWaterLogs(){const input=document.getElementById('waterLogDate'),out=document.getElementById('datedWaterLogs');if(!input||!out)return;const day=input.value;const rows=events.filter(function(e){if(e.category!=='water')return false;if(!day)return true;const d=new Date(e.ts);if(isNaN(d.getTime()))return false;return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')===day;});out.innerHTML=rows.length?'<p>'+rows.length+' 条</p>'+rows.map(function(e){return '<div style="padding:8px 0;border-bottom:1px solid #888"><strong>'+esc(e.time||'时间未知')+'</strong>　'+esc(e.summary||'')+'<br>'+esc(e.detail||'')+'</div>';}).join(''):'<p>暂无已保留的浇水日志</p>';}function renderAll(){renderStats();drawChart();renderTable();renderDatedWaterLogs();}
 </script>
 </body>
 </html>

@@ -467,12 +467,9 @@ function setConn(s,t){document.getElementById('connDot').className='dot '+s;docu
 function refreshDeviceStatus(){
   const d=document.getElementById('devDot'),t=document.getElementById('devText');
   const now=Date.now(),echoAge=lastCfgEchoMs?now-lastCfgEchoMs:Infinity;
-  if(deviceExplicitOffline){d.className='dot offline';t.textContent='设备状态：离线';return;}
-  if(deviceProbeStartedMs&&now-deviceProbeStartedMs>=4000&&lastCfgEchoMs<deviceProbeStartedMs){d.className='dot offline';t.textContent='设备离线（4s 内无 cfgstate 回显）';return;}
-  if(!client||!client.connected){d.className='dot offline';t.textContent='设备状态：未知（云端未连）';return;}
-  if(lastCfgEchoMs>=deviceProbeStartedMs&&echoAge<4000){d.className='dot online';t.textContent='设备在线（cfgstate 已回显）';return;}
-  if(deviceProbeStartedMs&&now-deviceProbeStartedMs<4000){d.className='dot';t.textContent='设备状态：等待阈值回显';return;}
-  d.className='dot offline';t.textContent='设备离线（4s 内无 cfgstate 回显）';
+  const online=!!client&&client.connected&&!deviceExplicitOffline&&lastCfgEchoMs>=deviceProbeStartedMs&&echoAge<4000;
+  d.className='dot '+(online?'online':'offline');
+  t.textContent=online?'设备在线':'设备离线';
 }
 
 function probeDeviceStatus(){

@@ -43,6 +43,19 @@ body{background:linear-gradient(160deg,#eef7ee 0%,#f7f3e7 55%,#e9f4f1 100%);colo
 .status-pill.ok{color:var(--green-d);background:var(--mint);border-color:#bfe6cf}
 .status-pill.err{color:#b91c1c;background:#fdecec;border-color:#f5c2c2}
 .sub-metrics{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);font-size:12px;color:var(--muted)}
+.water-progress{height:10px;margin-top:14px;border-radius:999px;overflow:hidden;background:rgba(107,127,118,.16);border:1px solid rgba(107,127,118,.12)}
+.water-progress-fill{height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#28b47c,#49c995);transition:width .25s ease,background .25s ease}
+.water-progress-fill.low{background:linear-gradient(90deg,#ef4444,#dc2626)}
+.water-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:12px}
+.water-protection{margin-top:10px;color:var(--muted);font-size:12px}
+.pump-state-box{display:grid;gap:7px;margin:4px 0 14px;padding:12px 14px;border:1px solid rgba(31,157,108,.22);border-radius:14px;background:rgba(31,157,108,.07);font-size:13px}
+.pump-state-line{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.pump-state-line strong{text-align:right}
+.control-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.pump-control-card{grid-column:2;grid-row:1 / span 2}
+body.dark .water-progress{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.12)}
+body.dark .water-meta,body.dark .water-protection{color:#93a89c}
+body.dark .pump-state-box{background:rgba(39,180,124,.1);border-color:rgba(127,227,178,.25)}
 .btn-group{display:flex;flex-direction:column;gap:10px}
 .ctrl-btn{width:100%;padding:12px;border-radius:14px;border:none;font-size:14px;font-weight:700;cursor:pointer;color:#fff;transition:transform .1s,filter .15s}
 .ctrl-btn:hover{filter:brightness(1.06)}.ctrl-btn:active{transform:scale(.985)}
@@ -216,6 +229,8 @@ body.dark .theme-knob{background:rgba(255,255,255,.22)}
 
 /* ===== 手机端优化 ===== */
 @media(max-width:640px){
+ .control-grid{grid-template-columns:1fr}
+ .pump-control-card{grid-column:auto;grid-row:auto}
   body{padding:12px 10px}
   #loginView{margin-top:8vh;padding:26px 20px;border-radius:22px}
   .input-row{flex-direction:column;align-items:stretch}
@@ -280,7 +295,7 @@ body.dark .theme-knob{background:rgba(255,255,255,.22)}
   </div>
 
   <section class="tab-panel active" id="panel-control">
-  <div class="grid">
+  <div class="grid control-grid">
     <div class="card">
       <div class="card-title">当前土壤湿度（soil001）<span id="lastTime">--:--:--</span></div>
       <div><span class="big-val" id="soilVal">--</span><span class="big-unit">%</span></div>
@@ -296,7 +311,19 @@ body.dark .theme-knob{background:rgba(255,255,255,.22)}
     </div>
 
     <div class="card">
+      <div class="card-title">水箱实时水位（water001）<span id="waterLastTime">等待数据</span></div>
+      <div><span class="big-val" id="waterVal">--</span><span class="big-unit">%</span></div>
+      <div class="water-progress" role="progressbar" aria-label="水箱水位" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="water-progress-fill" id="waterProgress"></div></div>
+      <div class="water-meta"><span class="status-pill" id="waterStatus">等待水位数据</span><span>保护阈值：&lt; 2%</span></div>
+      <div class="water-protection">低于保护阈值时会锁定开泵操作。</div>
+    </div>
+
+    <div class="card pump-control-card">
       <div class="card-title">远程水泵控制（pump002）</div>
+      <div class="pump-state-box" aria-live="polite">
+        <div class="pump-state-line"><span>目前水泵工作状态</span><strong id="pumpStateNow">等待同步</strong></div>
+        <div class="pump-state-line"><span>当前运行模式</span><strong id="pumpRunMode">待同步</strong></div>
+      </div>
       <div class="btn-group">
         <button class="ctrl-btn btn-on" onclick="sendCmd('on')">💧 手动开启水泵</button>
         <button class="ctrl-btn btn-off" onclick="sendCmd('off')">🛑 手动关闭水泵</button>
@@ -382,33 +409,40 @@ body.dark .theme-knob{background:rgba(255,255,255,.22)}
 const WSS_URL = 'wss://bemfa.com:9504/wss';
 const LS_KEY = 'bemfa_saved_key', LS_CFG = 'esp32_cfg_v1', LS_S = 'esp32_samples_v2', LS_W = 'esp32_sessions_v2', LS_E = 'esp32_events_v2';
 const LS_THEME='esp32_theme';
-function applyTheme(t,redraw){document.body.classList.toggle('dark',t==='dark');const b=document.getElementById('themeBtn');if(b)b.classList.toggle('dark',t==='dark');try{localStorage.setItem(LS_THEME,t);}catch(e){} if(redraw&&typeof drawChart==='function')drawChart();}
-applyTheme(localStorage.getItem(LS_THEME)||(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+const WATER_LOW_PCT = 2;
+const loginErr=document.getElementById('loginErr');
+function showStorageError(e){loginErr.textContent='本地存储访问失败：'+(e&&e.message?e.message:String(e));}
+function readLocal(key,fallback){try{const value=localStorage.getItem(key);return value===null?fallback:value;}catch(e){showStorageError(e);return fallback;}}
+function writeLocal(key,value){try{localStorage.setItem(key,value);return true;}catch(e){showStorageError(e);return false;}}
+function removeLocal(key){try{localStorage.removeItem(key);return true;}catch(e){showStorageError(e);return false;}}
+function applyTheme(t,redraw){document.body.classList.toggle('dark',t==='dark');const b=document.getElementById('themeBtn');if(b)b.classList.toggle('dark',t==='dark');writeLocal(LS_THEME,t);if(redraw&&typeof drawChart==='function')drawChart();}
+applyTheme(readLocal(LS_THEME,'')||(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
 document.getElementById('themeBtn').onclick=function(){applyTheme(document.body.classList.contains('dark')?'light':'dark',true);};
-const T_SOIL='soil001', T_PUMP='pump002', T_PSTATE='pumpstate', T_CFG='cfg001', T_CSTATE='cfgstate', T_DSTATE='devstate';
+const T_SOIL='soil001', T_WATER='water001', T_PUMP='pump002', T_PSTATE='pumpstate', T_CFG='cfg001', T_CSTATE='cfgstate', T_DSTATE='devstate';
 
 let client=null, currentFilter='all', confirmedThreshold=null, pendingThreshold=null, pendingCfgTimer=null;
 let lastDeviceSeenMs=0, deviceExplicitOffline=false, devStatusTimer=null, connectTimeMs=0;
 let rawSampleCount=0, lastRawVal=null, stuckVal=null, stuckStreak=0, stuckAlerted=false, activeSession=null;
+let lastWaterPct=null, waterLowProtected=false, pumpStateRaw=null, pumpRunMode='待同步';
 
-function loadArr(k){try{const v=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(v)?v:[]}catch(e){return[]}}
+function loadArr(k){try{const v=JSON.parse(readLocal(k,'[]'));return Array.isArray(v)?v:[]}catch(e){showStorageError(e);return[]}}
 let samples=loadArr(LS_S), sessions=loadArr(LS_W), events=loadArr(LS_E);
-function saveStores(){try{localStorage.setItem(LS_S,JSON.stringify(samples.slice(-200)));localStorage.setItem(LS_W,JSON.stringify(sessions.slice(-100)));localStorage.setItem(LS_E,JSON.stringify(events.slice(0,200)))}catch(e){}}
+function saveStores(){writeLocal(LS_S,JSON.stringify(samples.slice(-200)));writeLocal(LS_W,JSON.stringify(sessions.slice(-100)));writeLocal(LS_E,JSON.stringify(events.slice(0,200)));}
 
 const loginView=document.getElementById('loginView'), appView=document.getElementById('appView');
-const keyInput=document.getElementById('keyInput'), rememberChk=document.getElementById('rememberChk'), loginErr=document.getElementById('loginErr');
+const keyInput=document.getElementById('keyInput'), rememberChk=document.getElementById('rememberChk');
 
-const sk=localStorage.getItem(LS_KEY); if(sk){keyInput.value=sk;rememberChk.checked=true;}
-const cc=parseInt(localStorage.getItem(LS_CFG)||'',10);
+const sk=readLocal(LS_KEY,''); if(sk){keyInput.value=sk;rememberChk.checked=true;}
+const cc=parseInt(readLocal(LS_CFG,''),10);
 if(!isNaN(cc)&&cc>=1&&cc<=99){confirmedThreshold=cc;document.getElementById('thresholdInput').value=cc;const el=document.getElementById('cfgSyncText');el.textContent='缓存 '+cc+'%（待确认）';}
 
 document.getElementById('toggleEye').onclick=function(){keyInput.type=keyInput.type==='password'?'text':'password';};
 
-document.getElementById('enterBtn').onclick=function(){
+function enterConsole(){
   const key=keyInput.value.trim();
   if(!/^[a-fA-F0-9]{32}$/.test(key)){loginErr.textContent='请输入有效的 32 位巴法云私钥！';return;}
   loginErr.textContent='';
-  if(rememberChk.checked)localStorage.setItem(LS_KEY,key);else localStorage.removeItem(LS_KEY);
+  if(rememberChk.checked){if(!writeLocal(LS_KEY,key))return;}else if(!removeLocal(LS_KEY))return;
   loginView.style.display='none';appView.style.display='block';connectTimeMs=Date.now();renderAll();
   if(devStatusTimer)clearInterval(devStatusTimer);
   devStatusTimer=setInterval(refreshDeviceStatus,2000);refreshDeviceStatus();
@@ -416,8 +450,9 @@ document.getElementById('enterBtn').onclick=function(){
     setConn('','等待 MQTT 脚本加载...');
     let w=0;const t=setInterval(function(){w+=300;if(typeof window.mqtt!=='undefined'){clearInterval(t);startMqtt(key);}else if(w>=6000){clearInterval(t);setConn('offline','mqtt.min.js 加载失败（检查网络）');}},300);
   }else{startMqtt(key);}
-};
-keyInput.addEventListener('keydown',function(e){if(e.key==='Enter')document.getElementById('enterBtn').click();});
+}
+document.getElementById('enterBtn').addEventListener('click',enterConsole);
+keyInput.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();enterConsole();}});
 document.getElementById('logoutBtn').onclick=function(){
   finalizeSession('切换密钥');
   if(devStatusTimer){clearInterval(devStatusTimer);devStatusTimer=null;}
@@ -445,7 +480,7 @@ function startMqtt(key){
   client=c;
   c.on('connect',function(){
     if(client!==c)return;connectTimeMs=Date.now();setConn('online','已连接mqtt云平台');
-    c.subscribe([T_SOIL,T_PUMP,T_PSTATE,T_CFG,T_CSTATE,T_DSTATE],function(err){
+    c.subscribe([T_SOIL,T_WATER,T_PUMP,T_PSTATE,T_CFG,T_CSTATE,T_DSTATE],function(err){
       if(err){setConn('offline','订阅主题失败');return;}
       c.publish(T_CFG,'get');refreshDeviceStatus();
     });
@@ -454,25 +489,27 @@ function startMqtt(key){
   c.on('error',function(){if(client===c){setConn('offline','连接异常');refreshDeviceStatus();}});
   c.on('offline',function(){if(client===c){finalizeSession('MQTT 断开');setConn('offline','已断开，重连中...');refreshDeviceStatus();}});
   c.on('close',function(){if(client&&client===c&&!c.connected){setConn('offline','连接断开');refreshDeviceStatus();}});
-  c.on('message',function(topic,payload){
+  c.on('message',function(topic,payload,packet){
     if(client!==c)return;
-    const msg=payload.toString().trim(),isRet=(Date.now()-connectTimeMs<800);
+    const msg=payload.toString().trim(),isRet=!!(packet&&packet.retain);
     if(topic===T_DSTATE){
       const s=msg.toLowerCase();
       if(s==='offline'){deviceExplicitOffline=true;refreshDeviceStatus();}
-      else if(s==='online'){markSeen();}
+      else if(s==='online'&&!isRet){markSeen();}
       return;
     }
     if(topic===T_SOIL){
-      markSeen();const n=parseFloat(msg);if(!isNaN(n)){onSoil(n,isRet);renderAll();}
+      if(!isRet)markSeen();const n=parseFloat(msg);if(!isNaN(n)){onSoil(n,isRet);renderAll();}
+    }else if(topic===T_WATER){
+      if(!isRet)markSeen();const n=parseFloat(msg);if(!isNaN(n)){onWater(n,isRet);renderAll();}
     }else if(topic===T_PUMP){
       if(!isRet){pushEvt('cmd','下发 '+msg,'主题 '+T_PUMP+' ← '+msg);renderAll();}
     }else if(topic===T_PSTATE){
-      markSeen();onPumpState(msg,isRet);renderAll();
+      if(!isRet)markSeen();onPumpState(msg,isRet);renderAll();
     }else if(topic===T_CSTATE){
-      markSeen();const v=parseInt(msg,10);
+      if(!isRet)markSeen();const v=parseInt(msg,10);
       if(!isNaN(v)&&v>=1&&v<=99){
-        const prev=confirmedThreshold;confirmedThreshold=v;localStorage.setItem(LS_CFG,String(v));
+        const prev=confirmedThreshold;confirmedThreshold=v;writeLocal(LS_CFG,String(v));
         document.getElementById('thresholdInput').value=v;
         if(pendingCfgTimer){clearTimeout(pendingCfgTimer);pendingCfgTimer=null;}pendingThreshold=null;
         const el=document.getElementById('cfgSyncText');el.textContent='已确认 '+v+'%';el.className='tag-ok';
@@ -485,6 +522,18 @@ function startMqtt(key){
 
 function nowStr(){return new Date().toLocaleString('zh-CN',{hour12:false});}
 function pushEvt(cat,sum,det){events.unshift({ts:Date.now(),time:nowStr(),category:cat,summary:sum,detail:det});if(events.length>200)events.pop();saveStores();}
+
+function onWater(raw,isRet){
+  const pct=Math.max(0,Math.min(100,Math.round(raw))),previous=lastWaterPct;
+  lastWaterPct=pct;
+  if(pct<WATER_LOW_PCT){waterLowProtected=true;if(previous===null||previous>=WATER_LOW_PCT)pushEvt('alert','水箱缺水保护','当前水位 '+pct+'%，低于 '+WATER_LOW_PCT+'% 阈值，已拦截手动开泵');}
+  else if(waterLowProtected){waterLowProtected=false;pushEvt('alert','水位恢复','当前水位 '+pct+'%，已解除前端缺水拦截');}
+  document.getElementById('waterVal').textContent=pct;
+  document.getElementById('waterLastTime').textContent=(isRet?'缓存于 ':'更新于 ')+new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  const fill=document.getElementById('waterProgress');fill.style.width=pct+'%';fill.classList.toggle('low',pct<WATER_LOW_PCT);
+  fill.parentElement.setAttribute('aria-valuenow',String(pct));
+  const status=document.getElementById('waterStatus');status.textContent=pct<WATER_LOW_PCT?'水槽缺水（已锁定开泵）':'水位正常';status.className='status-pill '+(pct<WATER_LOW_PCT?'err':'ok');
+}
 
 function onSoil(raw,isRet){
   const v=Math.max(0,Math.min(100,Math.round(raw))),now=Date.now();
@@ -506,7 +555,14 @@ function onSoil(raw,isRet){
 
 function onPumpState(msg,isRet){
   const s=msg.toLowerCase(),now=Date.now();
-  const map={on:'手动开启中',off:'已关闭',auto:'自动待机',auto_on:'自动浇水中（2s）',sync_wait:'停泵同步中（2s）',auto_done:'已达标停止'};
+  const map={on:'运行中（手动）',off:'已停止',auto:'待机中',auto_on:'运行中（自动浇水）',auto_off:'已停止',sync_wait:'停泵同步中（2s）',auto_done:'已达标停止',water_low:'缺水停泵保护',fault_zero:'连续0%故障停泵'};
+  pumpStateRaw=s;
+  if(s==='water_low')waterLowProtected=!(lastWaterPct!==null&&lastWaterPct>=WATER_LOW_PCT);else waterLowProtected=false;
+  if(s==='on'||s==='off')pumpRunMode='手动模式';
+  else if(['auto','auto_on','auto_off','auto_done','water_low','fault_zero'].indexOf(s)>=0)pumpRunMode='自动托管';
+  else if(s==='sync_wait'&&pumpRunMode==='待同步')pumpRunMode='自动托管';
+  document.getElementById('pumpStateNow').textContent=map[s]||'状态未知';
+  document.getElementById('pumpRunMode').textContent=pumpRunMode;
   document.getElementById('pumpModeText').textContent='水泵状态：'+(map[s]||msg);
   if(isRet)return;
   const lm=samples.length?samples[samples.length-1].val:lastRawVal;
@@ -529,7 +585,14 @@ function finalizeSession(reason){
   activeSession=null;saveStores();
 }
 
-function sendCmd(cmd){if(!client||!client.connected){alert('尚未连接巴法云');return;}client.publish(T_PUMP,cmd);}
+function sendCmd(cmd){
+  if(cmd==='on'&&((lastWaterPct!==null&&lastWaterPct<WATER_LOW_PCT)||waterLowProtected)){
+    alert('水槽缺水，当前水位低于 2%，本次手动开启已拦截，不执行！');
+    pushEvt('alert','手动开泵已拦截','缺水保护生效，当前水位 '+(lastWaterPct===null?'未知':lastWaterPct+'%')+'，保护阈值 < '+WATER_LOW_PCT+'%');
+    renderAll();return;
+  }
+  if(!client||!client.connected){alert('尚未连接巴法云');return;}client.publish(T_PUMP,cmd);
+}
 function saveThreshold(){
   const v=parseInt(document.getElementById('thresholdInput').value,10);
   if(isNaN(v)||v<1||v>99){alert('请输入 1~99');return;}
@@ -540,7 +603,7 @@ function saveThreshold(){
   pendingCfgTimer=setTimeout(function(){if(pendingThreshold!==null){el.textContent='未收到回显';el.className='tag-err';pushEvt('alert','阈值同步超时','5s 内未收到 '+T_CSTATE);renderAll();}},5000);
 }
 function setFilter(f){currentFilter=f;document.querySelectorAll('.filter-btn').forEach(function(b){b.classList.toggle('active',b.dataset.filter===f);});positionFilterSlider();renderTable();}
-function clearHistory(){if(!confirm('确定删除全部本地记录？'))return;samples=[];sessions=[];events=[];activeSession=null;rawSampleCount=0;lastRawVal=null;stuckStreak=0;stuckAlerted=false;localStorage.removeItem(LS_S);localStorage.removeItem(LS_W);localStorage.removeItem(LS_E);renderAll();}
+function clearHistory(){if(!confirm('确定删除全部本地记录？'))return;samples=[];sessions=[];events=[];activeSession=null;rawSampleCount=0;lastRawVal=null;stuckStreak=0;stuckAlerted=false;removeLocal(LS_S);removeLocal(LS_W);removeLocal(LS_E);renderAll();}
 function deleteCurrentPage(){
   const names={soil:'湿度采样',water:'浇水轮次',cfg:'控制与阈值',alert:'告警诊断'};
   if(currentFilter==='all'){clearHistory();return;}

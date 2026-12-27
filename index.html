@@ -465,17 +465,9 @@ function setConn(s,t){document.getElementById('connDot').className='dot '+s;docu
 function markSeen(){lastDeviceSeenMs=Date.now();deviceExplicitOffline=false;refreshDeviceStatus();}
 function refreshDeviceStatus(){
   const d=document.getElementById('devDot'),t=document.getElementById('devText');
-  if(!client||!client.connected){d.className='dot offline';t.textContent='设备状态：未知（云端未连）';return;}
-  if(deviceExplicitOffline){d.className='dot offline';t.textContent='设备状态：离线';return;}
-  if(!lastDeviceSeenMs){
-    const waitingMs=connectTimeMs?Date.now()-connectTimeMs:0;
-    if(waitingMs<DEVICE_HEARTBEAT_TIMEOUT_MS){d.className='dot';t.textContent='设备状态：等待实时心跳';return;}
-    d.className='dot offline';t.textContent='设备离线（15s 未收到实时心跳）';return;
-  }
-  const ms=Date.now()-lastDeviceSeenMs;
-  if(ms<=DEVICE_HEARTBEAT_TIMEOUT_MS){d.className='dot online';t.textContent='设备在线';}
-  else if(ms<=30000){d.className='dot';t.textContent='同步延迟（'+Math.round(ms/1000)+'s）';}
-  else{d.className='dot offline';t.textContent='设备离线（心跳超时）';}
+  const connected=!!(client&&client.connected);
+  d.className='dot '+(connected?'online':'offline');
+  t.textContent=connected?'设备在线':'设备掉线';
 }
 
 function startMqtt(key){

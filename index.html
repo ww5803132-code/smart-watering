@@ -446,7 +446,7 @@ function enterConsole(){
   if(rememberChk.checked){if(!writeLocal(LS_KEY,key))return;}else if(!removeLocal(LS_KEY))return;
   loginView.style.display='none';appView.style.display='block';connectTimeMs=Date.now();renderAll();
   if(devStatusTimer)clearInterval(devStatusTimer);
-  devStatusTimer=setInterval(refreshDeviceStatus,2000);refreshDeviceStatus();
+  devStatusTimer=setInterval(function(){if(client&&client.connected)client.publish('states','get',{retain:false});refreshDeviceStatus();},5000);refreshDeviceStatus();
   if(typeof window.mqtt==='undefined'){
     setConn('','等待 MQTT 脚本加载...');
     let w=0;const t=setInterval(function(){w+=300;if(typeof window.mqtt!=='undefined'){clearInterval(t);startMqtt(key);}else if(w>=6000){clearInterval(t);setConn('offline','mqtt.min.js 加载失败（检查网络）');}},300);
@@ -463,9 +463,9 @@ document.getElementById('logoutBtn').onclick=function(){
 
 function setConn(s,t){document.getElementById('connDot').className='dot '+s;document.getElementById('connText').textContent=t;}
 function markSeen(){lastDeviceSeenMs=Date.now();deviceExplicitOffline=false;refreshDeviceStatus();}
-function refreshDeviceStatus(){
+let lastProbeReplyMs=0;function refreshDeviceStatus(){
   const d=document.getElementById('devDot'),t=document.getElementById('devText');
-  const connected=!!(client&&client.connected);
+  const connected=!!(client&&client.connected&&!deviceExplicitOffline&&lastProbeReplyMs&&Date.now()-lastProbeReplyMs<DEVICE_HEARTBEAT_TIMEOUT);
   d.className='dot '+(connected?'online':'offline');
   t.textContent=connected?'设备在线':'设备掉线';
 }
@@ -476,10 +476,10 @@ function startMqtt(key){
   const c=window.mqtt.connect(WSS_URL,{clientId:key,clean:true,reconnectPeriod:3000,connectTimeout:8000});
   client=c;
   c.on('connect',function(){
-    if(client!==c)return;connectTimeMs=Date.now();lastDeviceSeenMs=0;deviceExplicitOffline=false;setConn('online','已连接mqtt云平台');refreshDeviceStatus();
-    c.subscribe([T_SOIL,T_WATER,T_PUMP,T_PSTATE,T_CFG,T_CSTATE,T_DSTATE],function(err){
+    if(client!==c)return;connectTimeMs=Date.now();lastDeviceSeenMs=0;deviceExplicitOffline=false;lastProbeReplyMs=0;setConn('online','已连接mqtt云平台');refreshDeviceStatus();
+    c.subscribe([T_SOIL,T_WATER,T_PUMP,T_PSTATE,T_CFG,T_CSTATE,T_DSTATE,'states'],function(err){
       if(err){setConn('offline','订阅主题失败');return;}
-      c.publish(T_CFG,'get');refreshDeviceStatus();
+      c.publish(T_CFG,'get');c.publish('states','get',{retain:false});refreshDeviceStatus();
     });
   });
   c.on('reconnect',function(){if(client===c){setConn('','重连中...');refreshDeviceStatus();}});
@@ -488,7 +488,7 @@ function startMqtt(key){
   c.on('close',function(){if(client&&client===c&&!c.connected){setConn('offline','连接断开');refreshDeviceStatus();}});
   c.on('message',function(topic,payload,packet){
     if(client!==c)return;
-    const msg=payload.toString().trim(),isRet=!!(packet&&packet.retain);
+    const msg=payload.toString().trim(),isRet=!!(packet&&packet.retain);if(topic==='states'){if(!isRet&&msg.toLowerCase()==='online'){lastProbeReplyMs=Date.now();deviceExplicitOffline=false;refreshDeviceStatus();}return;}
     if(topic===T_DSTATE){
       const s=msg.toLowerCase();
       if(s==='offline'){deviceExplicitOffline=true;refreshDeviceStatus();}
